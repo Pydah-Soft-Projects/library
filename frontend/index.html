@@ -51,6 +51,31 @@
         document.head.appendChild(s);
       })();
     </script>
+
+    <!-- Universal Cross-Portal Switcher -->
+    <script>
+      (function() {
+        var isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        var crmApi = isLocal ? 'http://localhost:8000' : 'https://crm.pydah.edu.in';
+        var crmLanding = isLocal ? 'http://localhost:5173' : 'https://crm.pydah.edu.in';
+        var s = document.createElement('script');
+        s.src = crmApi + '/portal-switcher.js';
+        s.setAttribute('data-current-portal', 'library-management');
+        s.setAttribute('data-api-base-url', crmApi);
+        s.setAttribute('data-landing-url', crmLanding);
+        s.onerror = function() {
+          if (isLocal) {
+            var fb = document.createElement('script');
+            fb.src = 'https://crm.pydah.edu.in/portal-switcher.js';
+            fb.setAttribute('data-current-portal', 'library-management');
+            fb.setAttribute('data-api-base-url', crmApi);
+            fb.setAttribute('data-landing-url', crmLanding);
+            document.head.appendChild(fb);
+          }
+        };
+        document.head.appendChild(s);
+      })();
+    </script>
   </head>
   <body class="font-sans antialiased transition-colors duration-200" style="background-color: var(--background, #f8fafc); color: var(--text-primary, #0f172a);">
     <div id="root"></div>

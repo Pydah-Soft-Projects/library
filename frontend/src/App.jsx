@@ -23,19 +23,22 @@ const INITIAL_FINES = [];
 const INITIAL_STUDENTS = [];
 const INITIAL_RESERVATIONS = [];
 
-// Early URL cleanup: purge any hash and route unauthenticated users directly to /login
+// Early URL cleanup: purge any hash and route unauthenticated users directly to /login (preserve incoming SSO token)
 if (typeof window !== 'undefined') {
   try {
+    const hasSsoToken = new URLSearchParams(window.location.search).has('token');
     const token = localStorage.getItem('lm_jwt_token');
-    if (!token) {
-      if (window.location.pathname !== '/login' || window.location.hash) {
-        window.history.replaceState(null, '', '/login');
+    if (!hasSsoToken) {
+      if (!token) {
+        if (window.location.pathname !== '/login' || window.location.hash) {
+          window.history.replaceState(null, '', '/login');
+        }
+      } else if (window.location.hash) {
+        const cleanSegment = window.location.hash.replace(/^#\/?/, '').split('/')[0].toLowerCase().trim();
+        const VALID = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'settings'];
+        const target = cleanSegment && VALID.includes(cleanSegment) ? `/${cleanSegment}` : '/dashboard';
+        window.history.replaceState(null, '', target);
       }
-    } else if (window.location.hash) {
-      const cleanSegment = window.location.hash.replace(/^#\/?/, '').split('/')[0].toLowerCase().trim();
-      const VALID = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'settings'];
-      const target = cleanSegment && VALID.includes(cleanSegment) ? `/${cleanSegment}` : '/dashboard';
-      window.history.replaceState(null, '', target);
     }
   } catch {}
 }
@@ -61,6 +64,13 @@ export default function App() {
   }, []);
 
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('lm_jwt_token') || null);
+  const [isSsoLoading, setIsSsoLoading] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).has('token');
+    } catch {
+      return false;
+    }
+  });
   const [unauthView, setUnauthView] = useState(() => (window.location.pathname === '/login' ? 'login' : 'landing'));
   const [currentUser, setCurrentUser] = useState(() => {
     try {
@@ -133,6 +143,7 @@ export default function App() {
 
   // Synchronize URL pathname without '#' and handle unauthenticated navigation (landing / login)
   useEffect(() => {
+    if (isSsoLoading) return;
     if (!authToken) {
       const targetPath = unauthView === 'login' ? '/login' : '/';
       if (window.location.pathname !== targetPath || window.location.hash) {
@@ -147,7 +158,37 @@ export default function App() {
         localStorage.setItem('lm_current_tab', currentTab);
       } catch {}
     }
-  }, [authToken, currentTab, unauthView]);
+  }, [authToken, currentTab, unauthView, isSsoLoading]);
+
+  // Control Universal Portal Switcher visibility & session (only visible on authenticated routes)
+  useEffect(() => {
+    const syncSwitcher = () => {
+      const path = (window.location.pathname || '').toLowerCase();
+      const isPublicOrAuthRoute = path === '/' || path === '/login' || path === '/sso-login';
+      const el = document.querySelector('pydah-portal-switcher');
+
+      if (!authToken || isPublicOrAuthRoute) {
+        if (el) el.style.display = 'none';
+        if (!authToken && window.PydahPortalSwitcher?.setSession) {
+          window.PydahPortalSwitcher.setSession({ token: null, user: null, currentPortal: 'library-management' });
+        }
+        return;
+      }
+
+      if (el) el.style.display = '';
+      if (window.PydahPortalSwitcher?.setSession) {
+        window.PydahPortalSwitcher.setSession({
+          token: authToken,
+          user: currentUser,
+          currentPortal: 'library-management'
+        });
+      }
+    };
+
+    syncSwitcher();
+    const timer = setTimeout(syncSwitcher, 400);
+    return () => clearTimeout(timer);
+  }, [authToken, currentUser, currentTab, unauthView]);
 
   // Listen to browser Back and Forward navigation without hash
   useEffect(() => {
@@ -472,11 +513,12 @@ export default function App() {
   };
 
   // JWT Login Success Handler
-  const handleLoginSuccess = (token, user) => {
+  const handleLoginSuccess = (token, user, authMethod = 'direct') => {
     setAuthToken(token);
     setCurrentUser(user);
     localStorage.setItem('lm_jwt_token', token);
     localStorage.setItem('lm_jwt_user', JSON.stringify(user));
+    localStorage.setItem('lm_auth_method', authMethod);
 
     setCurrentRole(user.role || 'Superadmin');
     setCurrentTab(getInitialTab());
@@ -515,20 +557,82 @@ export default function App() {
 
   // JWT Logout Handler
   const handleLogout = (showToast = true) => {
+    const authMethod = localStorage.getItem('lm_auth_method');
     setAuthToken(null);
     setCurrentUser(null);
-    setUnauthView('landing');
     localStorage.removeItem('lm_jwt_token');
     localStorage.removeItem('lm_jwt_user');
-    window.history.replaceState(null, '', '/');
+    localStorage.removeItem('lm_auth_method');
+    localStorage.removeItem('pydah_authorized_portals');
+
+    const el = document.querySelector('pydah-portal-switcher');
+    if (el) el.style.display = 'none';
+    if (window.PydahPortalSwitcher?.setSession) {
+      window.PydahPortalSwitcher.setSession({ token: null, user: null, currentPortal: 'library-management' });
+    }
+
+    addAuditLog(`JWT AUTH: Session terminated. JWT Bearer token cleared.`);
+
+    if (showToast && authMethod === 'sso') {
+      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const crmUrl = import.meta.env.VITE_CRM_URL || (isLocal ? 'http://localhost:5173' : 'https://crm.pydah.edu.in');
+      window.location.href = crmUrl;
+      return;
+    }
+
+    setUnauthView('login');
+    window.history.replaceState(null, '', '/login');
     if (showToast) {
       addToast('Logged out of institutional session. JWT invalidated.', 'info');
     }
-    addAuditLog(`JWT AUTH: Session terminated. JWT Bearer token cleared.`);
   };
 
-  // Verify JWT on app launch
+  // Handle incoming CRM SSO ?token= on mount or verify existing JWT
   useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const ssoToken = urlParams.get('token');
+    const encodedPortals = urlParams.get('pydah_portals');
+
+    if (ssoToken) {
+      // Clear any stale local session first before exchanging SSO token
+      localStorage.removeItem('lm_jwt_token');
+      localStorage.removeItem('lm_jwt_user');
+      localStorage.removeItem('lm_auth_method');
+      setAuthToken(null);
+      setCurrentUser(null);
+
+      if (encodedPortals) {
+        try {
+          const decodedPortals = JSON.parse(atob(encodedPortals));
+          if (Array.isArray(decodedPortals)) {
+            localStorage.setItem('pydah_authorized_portals', JSON.stringify(decodedPortals));
+          }
+        } catch {}
+      }
+
+      fetch('/api/auth/sso-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ encryptedToken: ssoToken })
+      })
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.token || !data.user) {
+            throw new Error(data.error || 'CRM SSO authentication failed.');
+          }
+          handleLoginSuccess(data.token, data.user, 'sso');
+        })
+        .catch((err) => {
+          addToast(err.message || 'CRM SSO login failed. Please sign in manually.', 'danger');
+          setUnauthView('login');
+          window.history.replaceState(null, '', '/login');
+        })
+        .finally(() => {
+          setIsSsoLoading(false);
+        });
+      return;
+    }
+
     const token = localStorage.getItem('lm_jwt_token');
     if (token) {
       fetch('/api/auth/verify', {
@@ -1446,6 +1550,27 @@ export default function App() {
     addToast(`Fine of ₹${Number(fine.amount).toFixed(2)} officially waived. Reason: "${reason}". Account restored!`, 'info');
     addAuditLog(`FINE WAIVER: ₹${Number(fine.amount).toFixed(2)} waived for ${fine.patronName}. Reason: ${reason}.`);
   };
+
+  // SSO Token Exchange Loading Screen
+  if (isSsoLoading) {
+    return (
+      <div
+        className="min-h-screen flex flex-col items-center justify-center p-6 font-sans"
+        style={{ backgroundColor: 'var(--background)', color: 'var(--text-primary)' }}
+      >
+        <div
+          className="border rounded-2xl shadow-sm p-8 max-w-sm w-full text-center space-y-3"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+        >
+          <div className="w-10 h-10 mx-auto rounded-full border-2 border-amber-600 border-t-transparent animate-spin" />
+          <h2 className="text-base font-bold">Signing in via Pydah CRM</h2>
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            Verifying your institutional single sign-on session...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Unauthenticated Patron / Staff: Render Landing Page or JWT Login Screen
   if (!authToken) {

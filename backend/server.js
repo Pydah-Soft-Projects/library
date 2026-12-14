@@ -114,6 +114,7 @@ app.get('/api/health', async (req, res) => {
 
 // 2. Auth Routes
 app.post('/api/auth/login', authController.login);
+app.post('/api/auth/sso-login', authController.ssoLogin);
 app.post('/api/auth/register', authController.register);
 app.post('/api/auth/reset-password', authController.resetPassword);
 app.post('/api/auth/refresh', authController.refresh);

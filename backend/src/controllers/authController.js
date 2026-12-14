@@ -18,6 +18,22 @@ const ALL_PAGE_PRIVILEGES = [
   'settings'
 ];
 
+function buildTokenPayload(authenticatedUser, isSuperadmin = false) {
+  return {
+    userId: authenticatedUser.id,
+    emp_no: authenticatedUser.emp_no,
+    email: authenticatedUser.email,
+    fullName: authenticatedUser.full_name,
+    role: authenticatedUser.role,
+    roleId: isSuperadmin ? 1 : 2,
+    patronId: authenticatedUser.emp_no,
+    department: authenticatedUser.department,
+    division: authenticatedUser.division,
+    permissions: authenticatedUser.permissions,
+    isSuperAdmin: Boolean(isSuperadmin || authenticatedUser.isSuperAdmin)
+  };
+}
+
 async function login(req, res) {
   try {
     const { identifier, email, password } = req.body || {};
@@ -129,19 +145,8 @@ async function login(req, res) {
     }
 
     // 3. Construct Standard JWT Payload
-    const isSuperadmin = authenticatedUser.role === 'Superadmin';
-    const tokenPayload = {
-      userId: authenticatedUser.id,
-      emp_no: authenticatedUser.emp_no,
-      email: authenticatedUser.email,
-      fullName: authenticatedUser.full_name,
-      role: authenticatedUser.role,
-      roleId: isSuperadmin ? 1 : 2,
-      patronId: authenticatedUser.emp_no,
-      department: authenticatedUser.department,
-      division: authenticatedUser.division,
-      permissions: authenticatedUser.permissions
-    };
+    const isSuperadmin = (authenticatedUser.role || '').toLowerCase().trim() === 'superadmin';
+    const tokenPayload = buildTokenPayload(authenticatedUser, isSuperadmin);
 
     const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: '7d' });
 
@@ -161,6 +166,148 @@ async function login(req, res) {
   } catch (err) {
     console.error('Error in authentication login:', err);
     res.status(500).json({ error: 'Server authentication error occurred. Please try again.' });
+  }
+}
+
+async function ssoLogin(req, res) {
+  try {
+    const encryptedToken = req.body?.encryptedToken || req.body?.token;
+    if (!encryptedToken) {
+      return res.status(400).json({ error: 'Encrypted SSO token is required.' });
+    }
+
+    const crmAuthUrl = (process.env.CRM_AUTH_URL || 'https://crm.pydah.edu.in').replace(/\/+$/, '');
+    const verifyRes = await fetch(`${crmAuthUrl}/api/auth/verify-token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ encryptedToken })
+    });
+
+    const verifyData = await verifyRes.json().catch(() => null);
+    if (!verifyRes.ok || !verifyData?.success || !verifyData?.valid || !verifyData?.data) {
+      return res.status(verifyRes.status === 403 ? 403 : 401).json({
+        error: verifyData?.message || 'Invalid or expired CRM SSO token.'
+      });
+    }
+
+    const crmUser = verifyData.data;
+    const rawEmp = String(crmUser.emp_no || crmUser.employeeId || crmUser.empNo || '').trim();
+    const rawUsername = String(crmUser.username || '').trim();
+    const rawEmail = String(crmUser.email || '').trim().toLowerCase();
+    const isCrmSuperadmin = Boolean(crmUser.isSuperAdmin) ||
+      ['superadmin', 'super_admin'].includes(String(crmUser.role || '').toLowerCase().trim());
+
+    const userOrConds = [];
+    if (crmUser.userId && /^[0-9a-fA-F]{24}$/.test(String(crmUser.userId))) {
+      userOrConds.push({ _id: String(crmUser.userId) });
+    }
+    if (rawEmail) userOrConds.push({ email: rawEmail });
+    if (rawUsername) {
+      userOrConds.push({ username: rawUsername.toLowerCase() });
+      userOrConds.push({ username: rawUsername });
+    }
+    if (rawEmp) {
+      userOrConds.push({ patron_id: rawEmp });
+      userOrConds.push({ patron_id: rawEmp.toUpperCase() });
+    }
+
+    const dbUser = userOrConds.length > 0
+      ? await User.findOne({ $or: userOrConds, status: { $nin: ['Inactive', 'Frozen'] } }).lean()
+      : null;
+
+    const roleOrConds = [];
+    if (rawEmp) {
+      roleOrConds.push({ emp_no: rawEmp });
+      roleOrConds.push({ emp_no: rawEmp.toUpperCase() });
+      roleOrConds.push({ emp_no: rawEmp.toLowerCase() });
+    }
+    if (rawEmail) roleOrConds.push({ email: rawEmail });
+
+    const hrmsAssignment = roleOrConds.length > 0
+      ? await HrmsUserRole.findOne({ $or: roleOrConds }).lean()
+      : null;
+
+    let authenticatedUser = null;
+    let isSuperadmin = isCrmSuperadmin;
+
+    if (dbUser) {
+      const dbIsSuper = (dbUser.role || '').toLowerCase().trim() === 'superadmin';
+      isSuperadmin = isCrmSuperadmin || dbIsSuper;
+      authenticatedUser = {
+        id: dbUser._id.toString(),
+        emp_no: dbUser.patron_id || dbUser.username || rawEmp,
+        username: dbUser.username,
+        full_name: dbUser.full_name,
+        email: dbUser.email,
+        role: isSuperadmin ? 'Superadmin' : (dbUser.role || 'Librarian'),
+        department: dbUser.department || 'Governance & Administration',
+        division: dbUser.division || 'Administration',
+        status: dbUser.status || 'Active',
+        permissions: isSuperadmin ? ALL_PAGE_PRIVILEGES : (dbUser.permissions || ['dashboard', 'all_books']),
+        isSuperAdmin: isSuperadmin,
+        source: 'CRM SSO (Database User)'
+      };
+    } else if (hrmsAssignment) {
+      let roleName = isCrmSuperadmin ? 'Superadmin' : (hrmsAssignment.role_name || 'Librarian');
+      let permissions = isCrmSuperadmin ? ALL_PAGE_PRIVILEGES : hrmsAssignment.page_privileges;
+      if (!permissions || permissions.length === 0) {
+        const roleDoc = await Role.findOne({ name: { $regex: new RegExp(`^${roleName}$`, 'i') } }).lean();
+        permissions = roleDoc?.permissions || ['dashboard', 'all_books'];
+      }
+      authenticatedUser = {
+        id: hrmsAssignment.emp_no,
+        emp_no: hrmsAssignment.emp_no,
+        username: hrmsAssignment.emp_no,
+        full_name: crmUser.full_name || crmUser.name || hrmsAssignment.employee_name || hrmsAssignment.emp_no,
+        email: crmUser.email || hrmsAssignment.email || '',
+        role: roleName,
+        department: hrmsAssignment.department || crmUser.department || 'General',
+        division: hrmsAssignment.division || crmUser.division || '',
+        status: 'Active',
+        permissions,
+        isSuperAdmin: isSuperadmin,
+        source: 'CRM SSO (HRMS Role)'
+      };
+    } else if (isCrmSuperadmin) {
+      authenticatedUser = {
+        id: String(crmUser.userId || rawEmp || rawUsername || 'superadmin'),
+        emp_no: rawEmp || rawUsername || 'superadmin',
+        username: rawUsername || rawEmp || 'superadmin',
+        full_name: crmUser.full_name || crmUser.name || 'Super Admin',
+        email: rawEmail || '',
+        role: 'Superadmin',
+        department: crmUser.department || 'Governance & Administration',
+        division: crmUser.division || 'Administration',
+        status: 'Active',
+        permissions: ALL_PAGE_PRIVILEGES,
+        isSuperAdmin: true,
+        source: 'CRM SSO Superadmin'
+      };
+    } else {
+      return res.status(403).json({
+        error: 'User account is not registered in the library database. Please contact library administration to grant portal access.'
+      });
+    }
+
+    const tokenPayload = buildTokenPayload(authenticatedUser, isSuperadmin);
+    const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: '7d' });
+
+    logAudit({
+      actor_id: authenticatedUser.emp_no,
+      action_key: 'auth.login.sso',
+      target_resource: `AUTH:${authenticatedUser.emp_no}`,
+      payload: { name: authenticatedUser.full_name, department: authenticatedUser.department, role: authenticatedUser.role }
+    });
+
+    return res.json({
+      message: `Authenticated successfully as ${authenticatedUser.full_name}`,
+      token,
+      token_type: 'Bearer',
+      user: authenticatedUser
+    });
+  } catch (err) {
+    console.error('Error in CRM SSO login:', err);
+    return res.status(500).json({ error: 'CRM SSO authentication error occurred. Please try again.' });
   }
 }
 
@@ -221,12 +368,13 @@ async function me(req, res) {
         });
       }
 
-      // 2. Fetch live employee details directly from HRMS
+      // 2. Fetch live employee details directly from HRMS (or bootstrap Superadmin)
+      const isSuperadmin = Boolean(decoded.isSuperAdmin) || (decoded.role || '').toLowerCase().trim() === 'superadmin';
       const hrmsEmp = await hrmsService.getEmployeeByEmpNo(empNo).catch(() => null);
       const assignment = await HrmsUserRole.findOne({ emp_no: String(empNo) }).lean();
 
-      const roleName = assignment?.role_name || decoded.role || 'Librarian';
-      const permissions = assignment?.page_privileges || decoded.permissions || ['dashboard', 'all_books'];
+      const roleName = isSuperadmin ? 'Superadmin' : (assignment?.role_name || decoded.role || 'Librarian');
+      const permissions = isSuperadmin ? ALL_PAGE_PRIVILEGES : (assignment?.page_privileges || decoded.permissions || ['dashboard', 'all_books']);
 
       res.json({
         user: {
@@ -238,9 +386,11 @@ async function me(req, res) {
           department: hrmsEmp?.department || decoded.department || 'General',
           division: hrmsEmp?.division || decoded.division || '',
           role: roleName,
+          role_id: isSuperadmin ? 1 : 2,
+          isSuperAdmin: isSuperadmin,
           status: 'Active',
           permissions,
-          source: 'HRMS Live'
+          source: isSuperadmin ? 'CRM SSO Superadmin' : 'HRMS Live'
         }
       });
     } catch (dbErr) {
@@ -273,7 +423,8 @@ function refresh(req, res) {
       patronId: decoded.patronId,
       department: decoded.department,
       division: decoded.division,
-      permissions: decoded.permissions
+      permissions: decoded.permissions,
+      isSuperAdmin: Boolean(decoded.isSuperAdmin)
     };
 
     const newToken = jwt.sign(newTokenPayload, JWT_SECRET, { expiresIn: '7d' });
@@ -300,6 +451,7 @@ async function resetPassword(req, res) {
 
 module.exports = {
   login,
+  ssoLogin,
   verify,
   me,
   refresh,

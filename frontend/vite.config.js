@@ -47,7 +47,7 @@ export default defineConfig(({ mode }) => {
       cssTarget: 'chrome80'
     },
     server: {
-      port: 3000,
+      port: Number(env.VITE_PORT) || 5180,
       host: true,
       proxy: {
         '/api': {
