@@ -64,6 +64,7 @@ export default function App() {
   }, []);
 
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('lm_jwt_token') || null);
+  const [authMethod, setAuthMethod] = useState(() => localStorage.getItem('lm_auth_method') || null);
   const [isSsoLoading, setIsSsoLoading] = useState(() => {
     try {
       return new URLSearchParams(window.location.search).has('token');
@@ -160,16 +161,19 @@ export default function App() {
     }
   }, [authToken, currentTab, unauthView, isSsoLoading]);
 
-  // Control Universal Portal Switcher visibility & session (only visible on authenticated routes)
+  // Control Universal Portal Switcher visibility & session (only visible for CRM SSO sessions on authenticated routes)
   useEffect(() => {
+    let cancelled = false;
     const syncSwitcher = () => {
+      if (cancelled) return;
       const path = (window.location.pathname || '').toLowerCase();
       const isPublicOrAuthRoute = path === '/' || path === '/login' || path === '/sso-login';
+      const isSsoSession = authMethod === 'sso' || localStorage.getItem('lm_auth_method') === 'sso';
       const el = document.querySelector('pydah-portal-switcher');
 
-      if (!authToken || isPublicOrAuthRoute) {
+      if (!authToken || !isSsoSession || isPublicOrAuthRoute) {
         if (el) el.style.display = 'none';
-        if (!authToken && window.PydahPortalSwitcher?.setSession) {
+        if (window.PydahPortalSwitcher?.setSession) {
           window.PydahPortalSwitcher.setSession({ token: null, user: null, currentPortal: 'library-management' });
         }
         return;
@@ -187,8 +191,14 @@ export default function App() {
 
     syncSwitcher();
     const timer = setTimeout(syncSwitcher, 400);
-    return () => clearTimeout(timer);
-  }, [authToken, currentUser, currentTab, unauthView]);
+    if (typeof customElements !== 'undefined' && customElements.whenDefined) {
+      customElements.whenDefined('pydah-portal-switcher').then(syncSwitcher).catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [authToken, authMethod, currentUser, currentTab, unauthView]);
 
   // Listen to browser Back and Forward navigation without hash
   useEffect(() => {
@@ -513,12 +523,13 @@ export default function App() {
   };
 
   // JWT Login Success Handler
-  const handleLoginSuccess = (token, user, authMethod = 'direct') => {
+  const handleLoginSuccess = (token, user, method = 'direct') => {
     setAuthToken(token);
+    setAuthMethod(method);
     setCurrentUser(user);
     localStorage.setItem('lm_jwt_token', token);
     localStorage.setItem('lm_jwt_user', JSON.stringify(user));
-    localStorage.setItem('lm_auth_method', authMethod);
+    localStorage.setItem('lm_auth_method', method);
 
     setCurrentRole(user.role || 'Superadmin');
     setCurrentTab(getInitialTab());
@@ -557,8 +568,9 @@ export default function App() {
 
   // JWT Logout Handler
   const handleLogout = (showToast = true) => {
-    const authMethod = localStorage.getItem('lm_auth_method');
+    const currentAuthMethod = authMethod || localStorage.getItem('lm_auth_method');
     setAuthToken(null);
+    setAuthMethod(null);
     setCurrentUser(null);
     localStorage.removeItem('lm_jwt_token');
     localStorage.removeItem('lm_jwt_user');
@@ -573,7 +585,7 @@ export default function App() {
 
     addAuditLog(`JWT AUTH: Session terminated. JWT Bearer token cleared.`);
 
-    if (showToast && authMethod === 'sso') {
+    if (showToast && currentAuthMethod === 'sso') {
       const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
       const crmUrl = import.meta.env.VITE_CRM_URL || (isLocal ? 'http://localhost:5173' : 'https://crm.pydah.edu.in');
       window.location.href = crmUrl;
