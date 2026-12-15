@@ -19,6 +19,7 @@ export default function TopBar({
     all_books: { title: 'All Books Catalog', subtitle: 'Browse, search, edit, and inspect physical library collection' },
     book_issues_returns: { title: 'Book Issues & Returns', subtitle: 'Circulation desk: issue books, return volumes, and calculate fines' },
     user_management: { title: 'User Management', subtitle: 'Registered student patrons, hold states, and staff role permissions' },
+    library_management: { title: 'Library Creation & Mapping', subtitle: 'Create program-isolated libraries and map branches & staff' },
     settings: { title: 'Settings', subtitle: 'Circulation policies, fine tariffs, institutional profile & system status' },
 
     // Aliases / Legacy mappings

@@ -11,6 +11,7 @@ import BookCreationView from './components/BookCreationView';
 import AllBooksView from './components/AllBooksView';
 import BookIssuesReturnsView from './components/BookIssuesReturnsView';
 import UserManagementView from './components/UserManagementView';
+import LibraryCreationMappingView from './components/LibraryCreationMappingView';
 import SettingsView from './components/SettingsView';
 
 // Modals & Footer
@@ -96,7 +97,7 @@ export default function App() {
     return 'Superadmin';
   });
 
-  const VALID_TABS = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'settings'];
+  const VALID_TABS = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'library_management', 'settings'];
 
   const getCleanPath = (pathname) => {
     const segment = (pathname || '').replace(/^\/+/, '').split('/')[0].toLowerCase().trim();
@@ -715,7 +716,7 @@ export default function App() {
   );
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'settings']
+    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'library_management', 'settings']
     : (Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
         ? currentUser.permissions
         : (matchedRole?.page_privileges || matchedRole?.permissions || ['dashboard', 'all_books']));
@@ -1749,7 +1750,15 @@ export default function App() {
             />
           )}
 
-          {/* 6. Settings */}
+          {/* 6. Library Creation & Mapping */}
+          {hasPagePrivilege('library_management') && currentTab === 'library_management' && (
+            <LibraryCreationMappingView
+              authToken={authToken}
+              onToast={addToast}
+            />
+          )}
+
+          {/* 7. Settings */}
           {hasPagePrivilege('settings') && currentTab === 'settings' && (
             <SettingsView
               authToken={authToken}

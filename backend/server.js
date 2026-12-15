@@ -18,6 +18,7 @@ const roleController = require('./src/controllers/roleController');
 const hrmsController = require('./src/controllers/hrmsController');
 const sdmsController = require('./src/controllers/sdmsController');
 const settingsController = require('./src/controllers/settingsController');
+const libraryController = require('./src/controllers/libraryController');
 const { getHrmsConnection } = require('./src/services/hrmsService');
 const { getPool } = require('./src/services/sdmsService');
 const { getAuditLogs, logAudit } = require('./src/services/auditService');
@@ -197,6 +198,14 @@ app.get('/api/audit-logs', async (req, res) => {
 // 8. Institutional Settings & Lending Policies (Settings in MongoDB)
 app.get('/api/settings', settingsController.getSettings);
 app.put('/api/settings', settingsController.updateSettings);
+
+// 8b. Library Creation & Course/Program Mapping (Libraries in MongoDB)
+app.get('/api/libraries', libraryController.getLibraries);
+app.get('/api/libraries/programs', libraryController.getAvailablePrograms);
+app.get('/api/libraries/:id/scoped-data', libraryController.getScopedLibraryData);
+app.post('/api/libraries', libraryController.createLibrary);
+app.put('/api/libraries/:id', libraryController.updateLibrary);
+app.delete('/api/libraries/:id', libraryController.deleteLibrary);
 
 // 9. NAAC Criteria 4.2 Report Exporter (Live from MongoDB Atlas)
 app.get('/api/reports/naac', async (req, res) => {

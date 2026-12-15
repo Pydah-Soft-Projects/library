@@ -6,6 +6,7 @@ import {
   ArrowLeftRight, 
   Users, 
   Settings, 
+  Building2,
   ChevronLeft, 
   ChevronRight, 
   LogOut 
@@ -88,6 +89,11 @@ export default function Sidebar({
           icon: Users 
         },
         { 
+          id: 'library_management', 
+          label: 'Library & Mapping', 
+          icon: Building2 
+        },
+        { 
           id: 'settings', 
           label: 'Settings', 
           icon: Settings 
@@ -126,7 +132,7 @@ export default function Sidebar({
                        (currentUser?.role || '').toLowerCase() === 'superadmin';
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'settings']
+    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'library_management', 'settings']
     : (Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
         ? currentUser.permissions
         : (activeRoleObj?.page_privileges || ['dashboard', 'all_books']));
