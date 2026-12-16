@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const Role = require('../models/Role');
 const User = require('../models/User');
 const HrmsUserRole = require('../models/HrmsUserRole');
+const Library = require('../models/Library');
 const bcrypt = require('bcryptjs');
 const { logAudit } = require('../services/auditService');
 
@@ -257,7 +258,7 @@ async function deleteRole(req, res) {
 // Assign Role and Page Privileges to an HRMS User (without storing user records locally)
 async function assignRoleToHrmsUser(req, res) {
   try {
-    const { emp_no, role_name, page_privileges } = req.body || {};
+    const { emp_no, role_name, page_privileges, library_id } = req.body || {};
 
     if (!emp_no || !role_name) {
       return res.status(400).json({ error: 'emp_no and role_name are required' });
@@ -287,6 +288,14 @@ async function assignRoleToHrmsUser(req, res) {
       ? page_privileges 
       : roleDefaultPages;
 
+    let resolvedLibrary = null;
+    if (library_id && mongoose.Types.ObjectId.isValid(library_id)) {
+      resolvedLibrary = await Library.findById(library_id).lean();
+      if (!resolvedLibrary) {
+        return res.status(404).json({ error: 'Selected library not found.' });
+      }
+    }
+
     // Only store mapping in HrmsUserRole - DO NOT store passwords or duplicate employee records locally
     const assignment = await HrmsUserRole.findOneAndUpdate(
       { emp_no: cleanEmpNo },
@@ -294,6 +303,9 @@ async function assignRoleToHrmsUser(req, res) {
         emp_no: cleanEmpNo,
         role_name: roleDoc ? roleDoc.name : cleanRoleName,
         page_privileges: assignedPages,
+        library_id: resolvedLibrary ? resolvedLibrary._id : null,
+        library_name: resolvedLibrary ? resolvedLibrary.name : '',
+        library_code: resolvedLibrary ? resolvedLibrary.code : '',
         employee_name: hrmsEmp?.name || '',
         department: hrmsEmp?.department || '',
         division: hrmsEmp?.division || '',
@@ -303,11 +315,27 @@ async function assignRoleToHrmsUser(req, res) {
       { upsert: true, new: true }
     );
 
+    await User.updateMany(
+      { $or: [{ patron_id: cleanEmpNo }, { username: cleanEmpNo.toLowerCase() }] },
+      {
+        $set: {
+          library_id: resolvedLibrary ? resolvedLibrary._id : null,
+          library_name: resolvedLibrary ? resolvedLibrary.name : '',
+          library_code: resolvedLibrary ? resolvedLibrary.code : ''
+        }
+      }
+    );
+
     logAudit({
       actor_id: req.user?.userId || 'SUPERADMIN',
       action_key: 'system.hrms_role.assign',
       target_resource: `HRMS_EMP:${cleanEmpNo}`,
-      payload: { emp_no: cleanEmpNo, role: cleanRoleName, page_privileges: assignedPages }
+      payload: {
+        emp_no: cleanEmpNo,
+        role: cleanRoleName,
+        library_name: resolvedLibrary?.name || 'All / Unassigned',
+        page_privileges: assignedPages
+      }
     });
 
     res.json({
@@ -394,6 +422,9 @@ async function getHrmsUserRoles(req, res) {
       map[a.emp_no] = {
         role_name: a.role_name,
         page_privileges: a.page_privileges || [],
+        library_id: a.library_id ? a.library_id.toString() : null,
+        library_name: a.library_name || '',
+        library_code: a.library_code || '',
         assigned_by: a.assigned_by,
         assigned_at: a.assigned_at
       };
@@ -409,6 +440,9 @@ async function getHrmsUserRoles(req, res) {
         division: hrmsEmp?.division || a.division || '',
         email: hrmsEmp?.email || a.email || '',
         role: a.role_name,
+        library_id: a.library_id ? a.library_id.toString() : null,
+        library_name: a.library_name || '',
+        library_code: a.library_code || '',
         page_privileges: a.page_privileges || [],
         assigned_by: a.assigned_by,
         assigned_at: a.assigned_at,

@@ -30,6 +30,9 @@ function buildTokenPayload(authenticatedUser, isSuperadmin = false) {
     department: authenticatedUser.department,
     division: authenticatedUser.division,
     permissions: authenticatedUser.permissions,
+    library_id: authenticatedUser.library_id || null,
+    library_name: authenticatedUser.library_name || '',
+    library_code: authenticatedUser.library_code || '',
     isSuperAdmin: Boolean(isSuperadmin || authenticatedUser.isSuperAdmin)
   };
 }
@@ -93,6 +96,9 @@ async function login(req, res) {
           department: dbUser.department || 'Governance & Administration',
           division: 'Administration',
           status: dbUser.status || 'Active',
+          library_id: dbUser.library_id ? dbUser.library_id.toString() : null,
+          library_name: dbUser.library_name || '',
+          library_code: dbUser.library_code || '',
           permissions: isSuperadmin ? ALL_PAGE_PRIVILEGES : (dbUser.permissions || ['dashboard', 'all_books']),
           source: 'Database User'
         };
@@ -133,6 +139,9 @@ async function login(req, res) {
           department: emp.department || hrmsAssignment?.department || dbUser?.department,
           division: emp.division || hrmsAssignment?.division,
           status: 'Active',
+          library_id: hrmsAssignment?.library_id ? hrmsAssignment.library_id.toString() : (dbUser?.library_id ? dbUser.library_id.toString() : null),
+          library_name: hrmsAssignment?.library_name || dbUser?.library_name || '',
+          library_code: hrmsAssignment?.library_code || dbUser?.library_code || '',
           permissions,
           source: 'HRMS Live Direct Authentication'
         };
@@ -243,6 +252,9 @@ async function ssoLogin(req, res) {
         department: dbUser.department || 'Governance & Administration',
         division: dbUser.division || 'Administration',
         status: dbUser.status || 'Active',
+        library_id: dbUser.library_id ? dbUser.library_id.toString() : null,
+        library_name: dbUser.library_name || '',
+        library_code: dbUser.library_code || '',
         permissions: isSuperadmin ? ALL_PAGE_PRIVILEGES : (dbUser.permissions || ['dashboard', 'all_books']),
         isSuperAdmin: isSuperadmin,
         source: 'CRM SSO (Database User)'
@@ -264,6 +276,9 @@ async function ssoLogin(req, res) {
         department: hrmsAssignment.department || crmUser.department || 'General',
         division: hrmsAssignment.division || crmUser.division || '',
         status: 'Active',
+        library_id: hrmsAssignment.library_id ? hrmsAssignment.library_id.toString() : null,
+        library_name: hrmsAssignment.library_name || '',
+        library_code: hrmsAssignment.library_code || '',
         permissions,
         isSuperAdmin: isSuperadmin,
         source: 'CRM SSO (HRMS Role)'
@@ -362,6 +377,9 @@ async function me(req, res) {
             department: dbUser.department || 'Governance & Administration',
             division: 'Administration',
             status: dbUser.status || 'Active',
+            library_id: dbUser.library_id ? dbUser.library_id.toString() : null,
+            library_name: dbUser.library_name || '',
+            library_code: dbUser.library_code || '',
             permissions: isSuperadmin ? ALL_PAGE_PRIVILEGES : (dbUser.permissions || ['dashboard', 'all_books']),
             source: 'Database User'
           }
@@ -389,6 +407,9 @@ async function me(req, res) {
           role_id: isSuperadmin ? 1 : 2,
           isSuperAdmin: isSuperadmin,
           status: 'Active',
+          library_id: assignment?.library_id ? assignment.library_id.toString() : (decoded.library_id || null),
+          library_name: assignment?.library_name || decoded.library_name || '',
+          library_code: assignment?.library_code || decoded.library_code || '',
           permissions,
           source: isSuperadmin ? 'CRM SSO Superadmin' : 'HRMS Live'
         }
@@ -424,6 +445,9 @@ function refresh(req, res) {
       department: decoded.department,
       division: decoded.division,
       permissions: decoded.permissions,
+      library_id: decoded.library_id || null,
+      library_name: decoded.library_name || '',
+      library_code: decoded.library_code || '',
       isSuperAdmin: Boolean(decoded.isSuperAdmin)
     };
 

@@ -41,6 +41,7 @@ export default function UserManagementView({ onToast }) {
   });
   const [roles, setRoles] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [libraries, setLibraries] = useState([]);
 
   useEffect(() => {
     try {
@@ -70,6 +71,7 @@ export default function UserManagementView({ onToast }) {
     verifiedEmployee: null,
     verifying: false,
     role_name: '',
+    library_id: '',
     page_privileges: []
   });
 
@@ -127,6 +129,13 @@ export default function UserManagementView({ onToast }) {
       const deptData = await deptRes.json();
       if (deptData && Array.isArray(deptData.departments)) {
         setDepartments(deptData.departments);
+      }
+
+      // 4. Fetch Configured Libraries
+      const libRes = await fetch('/api/libraries');
+      const libData = await libRes.json();
+      if (libData && Array.isArray(libData.libraries)) {
+        setLibraries(libData.libraries);
       }
     } catch (err) {
       console.error('Error loading user management data:', err);
@@ -220,6 +229,7 @@ export default function UserManagementView({ onToast }) {
     const empEmail = userForm.verifiedEmployee?.email || '';
 
     try {
+      const selectedLib = libraries.find(l => l.id === userForm.library_id) || null;
       const res = await fetch('/api/roles/assign', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -230,6 +240,7 @@ export default function UserManagementView({ onToast }) {
           division: empDiv,
           email: empEmail,
           role_name: userForm.role_name,
+          library_id: userForm.library_id || null,
           page_privileges: userForm.page_privileges
         })
       });
@@ -238,7 +249,7 @@ export default function UserManagementView({ onToast }) {
       if (!res.ok) throw new Error(data.error || 'Failed to map user account');
 
       if (onToast) {
-        onToast(`User account created for ${empName} (#${cleanId}) with role "${userForm.role_name}"!`, 'success');
+        onToast(`User account created for ${empName} (#${cleanId}) with role "${userForm.role_name}"${selectedLib ? ` in ${selectedLib.name}` : ''}!`, 'success');
       }
 
       // Add to local mappedUsers state
@@ -249,6 +260,9 @@ export default function UserManagementView({ onToast }) {
         division: empDiv,
         email: empEmail,
         role: userForm.role_name,
+        library_id: selectedLib?.id || null,
+        library_name: selectedLib?.name || '',
+        library_code: selectedLib?.code || '',
         page_privileges: userForm.page_privileges,
         assigned_by: 'Superadmin',
         assigned_at: new Date().toISOString()
@@ -265,7 +279,8 @@ export default function UserManagementView({ onToast }) {
         verifiedEmployee: null,
         verifying: false,
         role_name: '',
-    page_privileges: []
+        library_id: '',
+        page_privileges: []
       });
       setActiveTab('mapped_users');
     } catch (err) {
@@ -619,36 +634,6 @@ export default function UserManagementView({ onToast }) {
         </div>
       </div>
 
-      {/* Full-Width Metric Strip */}
-      <div className="border-t border-b border-zinc-200 grid grid-cols-2 lg:grid-cols-4 py-2 divide-y sm:divide-y-0 sm:divide-x divide-zinc-200">
-        <div className="p-4">
-          <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Active Library Accounts</span>
-          <div className="text-2xl font-bold text-zinc-900 mt-0.5">{mappedUsers.length}</div>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">Mapped from HRMS IDs</span>
-        </div>
-
-        <div className="p-4">
-          <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Roles Available</span>
-          <div className="text-2xl font-bold text-zinc-900 mt-0.5">{roles.length}</div>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">Dynamic & system roles</span>
-        </div>
-
-        <div className="p-4">
-          <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">HRMS Database</span>
-          <div className="text-xs font-mono font-bold text-emerald-700 mt-1 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span>LIVE CLUSTER CONNECTED</span>
-          </div>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">Zero local user storage</span>
-        </div>
-
-        <div className="p-4">
-          <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Page Privileges</span>
-          <div className="text-xs font-bold text-zinc-800 mt-1">Role-Based + Individual</div>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">Granular toggle per user</span>
-        </div>
-      </div>
-
       {/* Tabs Navigation (Exact 2 Tabs) */}
       <div className="flex items-center justify-between border-b border-zinc-200">
         <div className="flex items-center gap-6 text-xs font-medium">
@@ -754,7 +739,6 @@ export default function UserManagementView({ onToast }) {
                     <th className="py-3 px-3">Member & Employee ID</th>
                     <th className="py-3 px-3">Department & Division</th>
                     <th className="py-3 px-3">Assigned Role</th>
-                    <th className="py-3 px-3">Allowed Page Privileges</th>
                     <th className="py-3 px-3 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -762,11 +746,15 @@ export default function UserManagementView({ onToast }) {
                   {filteredUsers.map((user, idx) => {
                     const roleObj = roles.find(r => r.name?.toLowerCase() === (user.role || '').toLowerCase());
                     const roleColorClass = ROLE_COLORS[roleObj?.color || 'zinc'] || ROLE_COLORS.zinc;
-                    const privs = user.page_privileges || [];
                     const isSuperadminUser = (user.role || '').toLowerCase() === 'superadmin' || String(user.emp_no).toLowerCase() === 'superadmin';
 
                     return (
-                      <tr key={`${user.emp_no || user.id || 'usr'}-${idx}`} className="hover:bg-zinc-50/70 transition-colors">
+                      <tr
+                        key={`${user.emp_no || user.id || 'usr'}-${idx}`}
+                        onClick={() => setPrivilegeModalUser(user)}
+                        className="hover:bg-zinc-50/70 transition-colors cursor-pointer"
+                        title="Click row to view & manage allowed page privileges"
+                      >
                         {/* Member */}
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-2.5">
@@ -785,6 +773,12 @@ export default function UserManagementView({ onToast }) {
                         {/* Department & Division */}
                         <td className="py-3 px-3 text-zinc-600">
                           <div className="font-medium text-zinc-900">{user.department || 'General Department'}</div>
+                          {user.library_name && (
+                            <div className="inline-flex items-center gap-1 mt-0.5 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
+                              <Building2 className="w-2.5 h-2.5" />
+                              <span>{user.library_name}{user.library_code ? ` (${user.library_code})` : ''}</span>
+                            </div>
+                          )}
                           {user.division && (
                             <div className="text-[11px] text-zinc-500 font-medium">{user.division}</div>
                           )}
@@ -798,30 +792,8 @@ export default function UserManagementView({ onToast }) {
                           </span>
                         </td>
 
-                        {/* Page Privileges */}
-                        <td className="py-3 px-3">
-                          <div className="flex flex-wrap gap-1 max-w-md">
-                            {PAGE_PRIVILEGES_LIST.map(p => {
-                              const isAllowed = privs.includes(p.id);
-                              return (
-                                <span
-                                  key={p.id}
-                                  title={`${p.name}: ${isAllowed ? 'Allowed' : 'Revoked'}`}
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                                    isAllowed
-                                      ? 'bg-blue-600 text-white font-semibold'
-                                      : 'bg-zinc-100 text-zinc-400 line-through'
-                                  }`}
-                                >
-                                  {p.name}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        </td>
-
-                        {/* Actions: Role, Privileges, and prominent Delete (Superadmin has no edit options) */}
-                        <td className="py-3 px-3 text-right">
+                        {/* Actions: Edit icon only (Superadmin has no edit options) */}
+                        <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                           {isSuperadminUser ? (
                             <span 
                               className="px-2.5 py-1 text-[11px] font-medium text-zinc-500 bg-zinc-100 rounded-md border border-zinc-200 inline-flex items-center gap-1.5 cursor-default" 
@@ -831,29 +803,14 @@ export default function UserManagementView({ onToast }) {
                               <span>Protected Superadmin</span>
                             </span>
                           ) : (
-                            <div className="flex items-center justify-end gap-1.5">
+                            <div className="flex items-center justify-end">
                               <button
+                                type="button"
                                 onClick={() => setChangeRoleUser({ ...user, newRole: user.role })}
-                                className="px-2 py-1 border border-zinc-200 hover:bg-zinc-50 text-zinc-700 text-[11px] font-medium rounded transition-colors"
+                                className="p-1.5 border border-zinc-200 hover:bg-zinc-100 text-zinc-700 rounded-lg transition-colors cursor-pointer"
+                                title={`Edit ${user.name}`}
                               >
-                                Role
-                              </button>
-
-                              <button
-                                onClick={() => setPrivilegeModalUser(user)}
-                                className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium rounded transition-colors flex items-center gap-1"
-                              >
-                                <Key className="w-3 h-3" />
-                                <span>Privileges</span>
-                              </button>
-
-                              <button
-                                onClick={() => handleDeleteUser(user)}
-                                className="px-2 py-1 text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200 rounded text-[11px] font-medium flex items-center gap-1 transition-colors"
-                                title={`Delete user ${user.name}`}
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Delete</span>
+                                <Edit3 className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           )}
@@ -997,7 +954,7 @@ export default function UserManagementView({ onToast }) {
       {/* ============================================================ */}
       {isCreateUserModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-lg w-full p-6 space-y-4">
+          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-2xl w-full p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
               <div>
                 <h3 className="font-bold text-base text-zinc-900">Create User</h3>
@@ -1173,6 +1130,29 @@ export default function UserManagementView({ onToast }) {
                 })()}
               </div>
 
+              {/* Assign Library Dropdown */}
+              <div>
+                <label className="block font-semibold text-zinc-700 text-xs mb-1.5">
+                  Assign Library {libraries.length > 0 ? '*' : ''}
+                </label>
+                <select
+                  required={libraries.length > 0}
+                  value={userForm.library_id}
+                  onChange={(e) => setUserForm(prev => ({ ...prev, library_id: e.target.value }))}
+                  className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 bg-white focus:outline-none focus:border-blue-600 font-medium"
+                >
+                  <option value="">{libraries.length > 0 ? '-- Select Library --' : 'All Libraries (No libraries created yet)'}</option>
+                  {libraries.map(lib => (
+                    <option key={lib.id} value={lib.id}>
+                      {lib.name} ({lib.code})
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  User will only see books and mapped college students for this library.
+                </p>
+              </div>
+
               {/* Page Privileges Checklist */}
               <div>
                 <label className="block font-medium text-zinc-700 mb-1">
@@ -1271,24 +1251,6 @@ export default function UserManagementView({ onToast }) {
                   placeholder="Brief summary of duties and permissions"
                   className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 focus:outline-none focus:border-blue-600"
                 />
-              </div>
-
-              <div>
-                <label className="block font-medium text-zinc-700 mb-1">Badge Color</label>
-                <div className="flex flex-wrap items-center gap-2">
-                  {['zinc', 'purple', 'blue', 'emerald', 'cyan', 'amber', 'rose'].map(color => (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => setRoleForm({ ...roleForm, color })}
-                      className={`px-2.5 py-1 rounded text-[11px] font-medium border capitalize ${ROLE_COLORS[color]} ${
-                        roleForm.color === color ? 'ring-2 ring-zinc-900 font-bold' : 'opacity-70 hover:opacity-100'
-                      }`}
-                    >
-                      {color}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               <div>
@@ -1394,24 +1356,6 @@ export default function UserManagementView({ onToast }) {
               </div>
 
               <div>
-                <label className="block font-medium text-zinc-700 mb-1">Badge Color</label>
-                <div className="flex flex-wrap items-center gap-2">
-                  {['zinc', 'purple', 'blue', 'emerald', 'cyan', 'amber', 'rose'].map(color => (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => setEditingRole({ ...editingRole, color })}
-                      className={`px-2.5 py-1 rounded text-[11px] font-medium border capitalize ${ROLE_COLORS[color]} ${
-                        editingRole.color === color ? 'ring-2 ring-zinc-900 font-bold' : 'opacity-70 hover:opacity-100'
-                      }`}
-                    >
-                      {color}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
                 <label className="block font-medium text-zinc-700 mb-1">
                   Allowed Page Privileges
                 </label>
@@ -1469,11 +1413,11 @@ export default function UserManagementView({ onToast }) {
       )}
 
       {/* ============================================================ */}
-      {/* POPUP 4: INDIVIDUAL PAGE PRIVILEGES MODAL */}
+      {/* POPUP 4: INDIVIDUAL PAGE PRIVILEGES MODAL (ROW CLICK) */}
       {/* ============================================================ */}
       {privilegeModalUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-lg w-full p-6 space-y-4">
+          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-3xl w-full p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
               <div>
                 <h3 className="font-bold text-sm text-zinc-900">
@@ -1481,6 +1425,7 @@ export default function UserManagementView({ onToast }) {
                 </h3>
                 <p className="text-xs text-zinc-500">
                   HRMS #{privilegeModalUser.emp_no} • Assigned Role: <strong className="text-zinc-800">{privilegeModalUser.role}</strong>
+                  {privilegeModalUser.library_name ? ` • Library: ${privilegeModalUser.library_name}` : ''}
                 </p>
               </div>
               <button onClick={() => setPrivilegeModalUser(null)} className="text-zinc-400 hover:text-zinc-600">
@@ -1490,38 +1435,39 @@ export default function UserManagementView({ onToast }) {
 
             <div className="space-y-2 text-xs">
               <span className="text-[11px] text-zinc-400 block mb-2">
-                Toggle individual access for each of the 6 pages independently of their role:
+                Select or unselect page privileges for this user:
               </span>
 
-              <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-lg">
+              <div className="grid sm:grid-cols-2 gap-2.5">
                 {PAGE_PRIVILEGES_LIST.map(p => {
                   const Icon = p.icon;
                   const isGranted = (privilegeModalUser.page_privileges || []).includes(p.id);
 
                   return (
-                    <div key={p.id} className="p-3 flex items-center justify-between gap-3 hover:bg-zinc-50/70 transition-colors">
-                      <div className="flex items-center gap-2.5">
-                        <div className={`p-1.5 rounded-md ${isGranted ? 'bg-blue-600 text-white' : 'bg-zinc-100 text-zinc-400'}`}>
+                    <label
+                      key={p.id}
+                      className={`p-3 flex items-start gap-3 rounded-lg border cursor-pointer transition-colors select-none ${
+                        isGranted
+                          ? 'border-blue-600 bg-blue-50/40'
+                          : 'border-zinc-200 hover:bg-zinc-50/70'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isGranted}
+                        onChange={() => handleToggleUserPrivilege(p.id, isGranted)}
+                        className="mt-0.5 w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-0 cursor-pointer shrink-0"
+                      />
+                      <div className="flex items-start gap-2 min-w-0">
+                        <div className={`p-1.5 rounded-md shrink-0 ${isGranted ? 'bg-blue-600 text-white' : 'bg-zinc-100 text-zinc-400'}`}>
                           <Icon className="w-3.5 h-3.5" />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="font-semibold text-zinc-900">{p.name}</div>
-                          <div className="text-[11px] text-zinc-400">{p.description}</div>
+                          <div className="text-[11px] text-zinc-500 leading-snug">{p.description}</div>
                         </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleUserPrivilege(p.id, isGranted)}
-                        className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
-                          isGranted
-                            ? 'bg-blue-600 text-white'
-                            : 'border border-zinc-200 text-zinc-500 hover:bg-zinc-100'
-                        }`}
-                      >
-                        {isGranted ? 'Granted' : 'Denied'}
-                      </button>
-                    </div>
+                    </label>
                   );
                 })}
               </div>
@@ -1530,7 +1476,7 @@ export default function UserManagementView({ onToast }) {
             <div className="pt-3 border-t border-zinc-100 text-right">
               <button
                 onClick={() => setPrivilegeModalUser(null)}
-                className="px-4 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-medium"
+                className="px-4 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-medium cursor-pointer"
               >
                 Done
               </button>
@@ -1540,14 +1486,14 @@ export default function UserManagementView({ onToast }) {
       )}
 
       {/* ============================================================ */}
-      {/* POPUP 5: CHANGE USER ROLE */}
+      {/* POPUP 5: EDIT USER ROLE (EDIT ICON) */}
       {/* ============================================================ */}
       {changeRoleUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-md w-full p-6 space-y-4">
+          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-2xl w-full p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
               <div>
-                <h3 className="font-bold text-sm text-zinc-900">Change Role</h3>
+                <h3 className="font-bold text-sm text-zinc-900">Edit User Role</h3>
                 <p className="text-xs text-zinc-500">{changeRoleUser.name} (HRMS #{changeRoleUser.emp_no})</p>
               </div>
               <button onClick={() => setChangeRoleUser(null)} className="text-zinc-400 hover:text-zinc-600">
@@ -1557,37 +1503,67 @@ export default function UserManagementView({ onToast }) {
 
             <form onSubmit={handleChangeRoleSubmit} className="space-y-4 text-xs">
               <div>
-                <label className="block font-medium text-zinc-700 mb-1">Select New Role</label>
-                <select
-                  required
-                  value={changeRoleUser.newRole}
-                  onChange={(e) => setChangeRoleUser({ ...changeRoleUser, newRole: e.target.value })}
-                  className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 bg-white focus:outline-none focus:border-blue-600"
-                >
+                <label className="block font-medium text-zinc-700 mb-2">Select Role</label>
+                <div className="grid sm:grid-cols-2 gap-2.5">
                   {roles
                     .filter(r => !r.is_system && (r.name || '').toLowerCase() !== 'superadmin' && String(r.id).toLowerCase() !== 'superadmin')
-                    .map(r => (
-                      <option key={r.id || r.name} value={r.name}>
-                        {r.name} ({r.page_privileges?.length || 0} pages allowed)
-                      </option>
-                    ))}
-                </select>
+                    .map(r => {
+                      const isChecked = changeRoleUser.newRole === r.name;
+                      return (
+                        <label
+                          key={r.id || r.name}
+                          className={`p-3 rounded-lg border flex items-start gap-2.5 cursor-pointer select-none transition-colors ${
+                            isChecked
+                              ? 'border-blue-600 bg-blue-50/40'
+                              : 'border-zinc-200 hover:bg-zinc-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => setChangeRoleUser({ ...changeRoleUser, newRole: r.name })}
+                            className="mt-0.5 w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-0 cursor-pointer shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-zinc-900">{r.name}</div>
+                            <div className="text-[11px] text-zinc-500">
+                              {r.page_privileges?.length || 0} pages allowed
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                </div>
               </div>
 
-              <div className="pt-3 border-t border-zinc-100 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setChangeRoleUser(null)}
-                  className="px-3.5 py-1.5 border border-zinc-200 rounded-lg text-zinc-600 hover:bg-zinc-50"
+                  onClick={async () => {
+                    await handleDeleteUser(changeRoleUser);
+                    setChangeRoleUser(null);
+                  }}
+                  className="px-3 py-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg text-xs font-medium flex items-center gap-1.5"
                 >
-                  Cancel
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete User</span>
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium"
-                >
-                  Update Role
-                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setChangeRoleUser(null)}
+                    className="px-3.5 py-1.5 border border-zinc-200 rounded-lg text-zinc-600 hover:bg-zinc-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium"
+                  >
+                    Update Role
+                  </button>
+                </div>
               </div>
             </form>
           </div>

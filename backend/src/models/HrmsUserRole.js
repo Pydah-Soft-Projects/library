@@ -29,6 +29,21 @@ const hrmsUserRoleSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
+    library_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Library',
+      default: null
+    },
+    library_name: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    library_code: {
+      type: String,
+      default: '',
+      trim: true
+    },
     // Page privileges granted specifically to this individual user (or individual overrides)
     page_privileges: {
       type: [String],

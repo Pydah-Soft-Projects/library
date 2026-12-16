@@ -129,6 +129,18 @@ export default function App() {
 
   const [currentTab, setCurrentTab] = useState(getInitialTab);
   const [hrmsUsersCount, setHrmsUsersCount] = useState(1);
+  const [libraries, setLibraries] = useState([]);
+
+  useEffect(() => {
+    fetch('/api/libraries')
+      .then(res => res.json())
+      .then(data => {
+        if (data && Array.isArray(data.libraries)) {
+          setLibraries(data.libraries);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetch('/api/roles/assignments')
@@ -141,7 +153,7 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.library_id, currentUser?.role]);
 
   // Synchronize URL pathname without '#' and handle unauthenticated navigation (landing / login)
   useEffect(() => {
@@ -317,7 +329,7 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.library_id, currentUser?.role]);
 
   // Fetch all registered patrons/users live from MongoDB Atlas backend
   useEffect(() => {
@@ -330,11 +342,13 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.library_id, currentUser?.role]);
 
   // Sync books live from MongoDB Atlas backend without any keyword filtering
   useEffect(() => {
-    fetch('/api/books')
+    const isSuper = (currentUser?.role || '').toLowerCase() === 'superadmin';
+    const libParam = !isSuper && currentUser?.library_id ? `?library_id=${encodeURIComponent(currentUser.library_id)}` : '';
+    fetch(`/api/books${libParam}`)
       .then(res => res.json())
       .then(data => {
         if (data && data.books && Array.isArray(data.books)) {
@@ -389,7 +403,7 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.library_id, currentUser?.role]);
 
   useEffect(() => {
     try { localStorage.setItem('lm_loans', JSON.stringify(loans)); } catch {}
@@ -409,7 +423,9 @@ export default function App() {
 
   // Sync active circulation loans live from MongoDB Atlas backend
   useEffect(() => {
-    fetch('/api/circulation/loans')
+    const isSuper = (currentUser?.role || '').toLowerCase() === 'superadmin';
+    const libParam = !isSuper && currentUser?.library_id ? `?library_id=${encodeURIComponent(currentUser.library_id)}` : '';
+    fetch(`/api/circulation/loans${libParam}`)
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.loans)) {
@@ -425,7 +441,7 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.library_id, currentUser?.role]);
 
   // Sync fine ledgers live from MongoDB Atlas backend
   useEffect(() => {
@@ -438,7 +454,7 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.library_id, currentUser?.role]);
 
   // Sync hold reservations live from MongoDB Atlas backend
   useEffect(() => {
@@ -451,7 +467,7 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.library_id, currentUser?.role]);
 
   // Sync security audit trails live from MongoDB Atlas backend
   useEffect(() => {
@@ -467,7 +483,7 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.library_id, currentUser?.role]);
 
   const [auditLogs, setAuditLogs] = useState([
     { id: 1, time: '12:00:00', text: 'SYSTEM ONLINE: Node.js Express REST API connected to MongoDB Atlas. Live patron catalog ready.' }
@@ -503,7 +519,7 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.library_id, currentUser?.role]);
   const [toasts, setToasts] = useState([]);
 
   const removeToast = (id) => {
@@ -762,6 +778,7 @@ export default function App() {
             patron_type: patronType,
             patron_name: finalPatronName,
             department: finalDept,
+            library_id: barcodeOrPayload.library_id || (!isSuperadmin ? currentUser?.library_id : null) || null,
             due_date: dueDateParam,
             loan_days: barcodeOrPayload.durationDays
           })
@@ -1296,6 +1313,10 @@ export default function App() {
 
   // Add Book (Create Book) via MongoDB REST API
   const handleAddBook = async (newBook) => {
+    const bookPayload = {
+      ...newBook,
+      library_id: newBook.library_id || (!isSuperadmin ? currentUser?.library_id : null) || null
+    };
     try {
       const res = await fetch('/api/books', {
         method: 'POST',
@@ -1303,7 +1324,7 @@ export default function App() {
           'Content-Type': 'application/json',
           ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
         },
-        body: JSON.stringify(newBook)
+        body: JSON.stringify(bookPayload)
       });
       const data = await res.json();
       if (data.book) {
@@ -1321,7 +1342,8 @@ export default function App() {
   };
 
   // Bulk Add Books (Excel Upload) via MongoDB REST API
-  const handleBulkAddBooks = async (booksArray) => {
+  const handleBulkAddBooks = async (booksArray, libraryIdOverride = null) => {
+    const effectiveLibId = libraryIdOverride || (!isSuperadmin ? currentUser?.library_id : null) || null;
     try {
       const res = await fetch('/api/books/bulk', {
         method: 'POST',
@@ -1329,7 +1351,7 @@ export default function App() {
           'Content-Type': 'application/json',
           ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
         },
-        body: JSON.stringify({ books: booksArray })
+        body: JSON.stringify({ books: booksArray, library_id: effectiveLibId })
       });
       const data = await res.json();
       if (res.ok && Array.isArray(data.books)) {
@@ -1351,9 +1373,10 @@ export default function App() {
 
   const refreshBooksAndLoans = async () => {
     try {
+      const libParam = !isSuperadmin && currentUser?.library_id ? `?library_id=${encodeURIComponent(currentUser.library_id)}` : '';
       const [booksResponse, loansResponse] = await Promise.all([
-        fetch('/api/books'),
-        fetch('/api/circulation/loans')
+        fetch(`/api/books${libParam}`),
+        fetch(`/api/circulation/loans${libParam}`)
       ]);
       if (!booksResponse.ok || !loansResponse.ok) {
         throw new Error('Could not reload the latest books and circulation data.');
@@ -1690,6 +1713,8 @@ export default function App() {
           {hasPagePrivilege('book_creation') && currentTab === 'book_creation' && (
             <BookCreationView
               books={books}
+              currentUser={currentUser}
+              libraries={libraries}
               onAddBook={handleAddBook}
               onBulkAddBooks={handleBulkAddBooks}
               onNavigate={setCurrentTab}
@@ -1723,6 +1748,8 @@ export default function App() {
               students={students}
               auditLogs={auditLogs}
               systemSettings={systemSettings}
+              currentUser={currentUser}
+              libraries={libraries}
               onBulkImportCirculations={handleBulkImportCirculations}
               onIssueBook={handleIssueBook}
               onReturnBook={handleReturnBook}

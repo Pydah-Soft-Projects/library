@@ -1,9 +1,23 @@
+const mongoose = require('mongoose');
 const sdmsService = require('../services/sdmsService');
+const Library = require('../models/Library');
+
+async function resolveCollegeIdsForLibrary(libraryId) {
+  if (!libraryId || !mongoose.Types.ObjectId.isValid(libraryId)) return [];
+  const lib = await Library.findById(libraryId).lean();
+  if (!lib || !Array.isArray(lib.mapped_colleges)) return [];
+  return lib.mapped_colleges.map(c => Number(c.id)).filter(n => !Number.isNaN(n));
+}
 
 async function getStudents(req, res) {
   try {
-    const { search = '', limit = 30 } = req.query;
-    const students = await sdmsService.searchStudents(search, limit);
+    const { search = '', limit = 30, library_id } = req.query;
+    const effectiveLibId = library_id || req.user?.library_id || null;
+    const collegeIds = await resolveCollegeIdsForLibrary(effectiveLibId);
+    if (effectiveLibId && collegeIds.length === 0) {
+      return res.json({ total: 0, students: [] });
+    }
+    const students = await sdmsService.searchStudents(search, limit, collegeIds);
     res.json({
       total: students.length,
       students
@@ -17,9 +31,15 @@ async function getStudents(req, res) {
 async function getStudentByPin(req, res) {
   try {
     const { pin } = req.params;
-    const student = await sdmsService.getStudentByPin(pin);
+    const { library_id } = req.query || {};
+    const effectiveLibId = library_id || req.user?.library_id || null;
+    const collegeIds = await resolveCollegeIdsForLibrary(effectiveLibId);
+    if (effectiveLibId && collegeIds.length === 0) {
+      return res.status(404).json({ error: 'No colleges are mapped to this library yet.' });
+    }
+    const student = await sdmsService.getStudentByPin(pin, collegeIds);
     if (!student) {
-      return res.status(404).json({ error: `Student with PIN / Roll Number "${pin}" not found in SDMS.` });
+      return res.status(404).json({ error: `Student with PIN / Roll Number "${pin}" not found in SDMS for this library.` });
     }
     res.json({ student });
   } catch (err) {

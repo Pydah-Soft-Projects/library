@@ -199,9 +199,9 @@ app.get('/api/audit-logs', async (req, res) => {
 app.get('/api/settings', settingsController.getSettings);
 app.put('/api/settings', settingsController.updateSettings);
 
-// 8b. Library Creation & Course/Program Mapping (Libraries in MongoDB)
+// 8b. Library Creation & College Mapping (Libraries in MongoDB, Colleges from SDMS)
 app.get('/api/libraries', libraryController.getLibraries);
-app.get('/api/libraries/programs', libraryController.getAvailablePrograms);
+app.get('/api/libraries/colleges', libraryController.getAvailableColleges);
 app.get('/api/libraries/:id/scoped-data', libraryController.getScopedLibraryData);
 app.post('/api/libraries', libraryController.createLibrary);
 app.put('/api/libraries/:id', libraryController.updateLibrary);

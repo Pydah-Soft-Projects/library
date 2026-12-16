@@ -1,5 +1,10 @@
 const mongoose = require('mongoose');
 
+const mappedCollegeSchema = new mongoose.Schema({
+  id: { type: Number, required: true },
+  code: { type: String, required: true, trim: true }
+}, { _id: false });
+
 const mappedStaffSchema = new mongoose.Schema({
   emp_no: { type: String, required: true, trim: true },
   full_name: { type: String, required: true, trim: true },
@@ -7,29 +12,18 @@ const mappedStaffSchema = new mongoose.Schema({
   role: { type: String, default: 'Librarian', trim: true }
 }, { _id: false });
 
-const librarySchema = new mongoose.Schema({
-  name: { type: String, required: true, unique: true, trim: true },
-  code: { type: String, required: true, unique: true, uppercase: true, trim: true },
-  assigned_programs: {
-    type: [String],
-    required: true,
-    validate: {
-      validator: (arr) => Array.isArray(arr) && arr.length > 0,
-      message: 'At least one program/course must be assigned to the library.'
-    }
+const librarySchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, unique: true, trim: true },
+    code: { type: String, required: true, unique: true, uppercase: true, trim: true },
+    mapped_colleges: { type: [mappedCollegeSchema], default: [] },
+    mapped_staff: { type: [mappedStaffSchema], default: [] },
+    description: { type: String, default: '', trim: true },
+    is_active: { type: Boolean, default: true }
   },
-  mapped_branches: { type: [String], default: [] },
-  mapped_staff: { type: [mappedStaffSchema], default: [] },
-  location: { type: String, default: '', trim: true },
-  description: { type: String, default: '', trim: true },
-  is_active: { type: Boolean, default: true },
-  created_at: { type: Date, default: Date.now },
-  updated_at: { type: Date, default: Date.now }
-});
-
-librarySchema.pre('save', function (next) {
-  this.updated_at = new Date();
-  next();
-});
+  {
+    timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }
+  }
+);
 
 module.exports = mongoose.model('Library', librarySchema);

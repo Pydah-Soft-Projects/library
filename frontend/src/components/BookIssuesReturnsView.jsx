@@ -109,6 +109,8 @@ export default function BookIssuesReturnsView({
   students = [],
   auditLogs = [],
   systemSettings = {},
+  currentUser = null,
+  libraries = [],
   onBulkImportCirculations,
   onIssueBook,
   onReturnBook,
@@ -127,6 +129,8 @@ export default function BookIssuesReturnsView({
   const dailyFineRate = Number(systemSettings?.daily_fine_rate || 5.0);
   const maxBooksQuota = Number(systemSettings?.max_books_quota || 4);
   const maxRenewals = Number(systemSettings?.max_renewals || 2);
+  const isSuperadmin = (currentUser?.role || '').toLowerCase() === 'superadmin';
+  const effectiveLibraryId = !isSuperadmin ? (currentUser?.library_id || '') : '';
 
   // Prevent duplicate double-issue clicks
   const [isSubmittingIssue, setIsSubmittingIssue] = useState(false);
@@ -468,6 +472,9 @@ export default function BookIssuesReturnsView({
         const isFaculty = memberType === 'faculty';
         const endpoint = isFaculty ? '/api/hrms/employees' : '/api/sdms/students';
         const params = new URLSearchParams({ search: query, limit: '10' });
+        if (!isFaculty && effectiveLibraryId) {
+          params.set('library_id', effectiveLibraryId);
+        }
         if (isFaculty) {
           params.set('status', 'active');
           params.set('directory', 'true');
@@ -585,6 +592,7 @@ export default function BookIssuesReturnsView({
       patronName,
       patronType: memberType,
       department: selectedPatron.department || 'General',
+      library_id: effectiveLibraryId || null,
       durationDays: durationPreset === 'manual' ? null : durationPreset,
       manualDueDate: durationPreset === 'manual' ? manualDate : null
     };
@@ -765,6 +773,9 @@ export default function BookIssuesReturnsView({
       const isFaculty = returnMemberType === 'faculty';
       const endpoint = isFaculty ? '/api/hrms/employees' : '/api/sdms/students';
       const params = new URLSearchParams({ search: clean, limit: '8' });
+      if (!isFaculty && effectiveLibraryId) {
+        params.set('library_id', effectiveLibraryId);
+      }
       if (isFaculty) {
         params.set('status', 'active');
         params.set('directory', 'true');

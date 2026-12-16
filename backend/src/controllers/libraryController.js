@@ -2,34 +2,6 @@ const Library = require('../models/Library');
 const { getPool } = require('../services/sdmsService');
 const { logAudit } = require('../services/auditService');
 
-const FALLBACK_PROGRAMS = [
-  { name: 'B.Tech', code: 'BTECH', branches: ['CSE', 'ECE', 'EEE', 'MECH', 'CIVIL', 'IT', 'AI & ML'] },
-  { name: 'Pharmacy', code: 'PHARM', branches: ['B.Pharm', 'M.Pharm', 'Pharm.D'] },
-  { name: 'M.Tech', code: 'MTECH', branches: ['CSE', 'VLSI', 'Power Systems'] },
-  { name: 'Diploma', code: 'DIP', branches: ['DCSE', 'DECE', 'DEEE', 'DMECH'] },
-  { name: 'MBA', code: 'MBA', branches: ['Finance', 'HR', 'Marketing'] },
-  { name: 'MCA', code: 'MCA', branches: ['Computer Applications'] }
-];
-
-function normalizeProgramName(val) {
-  return String(val || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-function programMatches(assignedList, candidateName, candidateCode) {
-  const normCandidateName = normalizeProgramName(candidateName);
-  const normCandidateCode = normalizeProgramName(candidateCode);
-  return assignedList.some((assigned) => {
-    const normAssigned = normalizeProgramName(assigned);
-    if (!normAssigned) return false;
-    return (
-      normCandidateName === normAssigned ||
-      normCandidateCode === normAssigned ||
-      (normCandidateName && (normCandidateName.includes(normAssigned) || normAssigned.includes(normCandidateName))) ||
-      (normCandidateCode && (normCandidateCode.includes(normAssigned) || normAssigned.includes(normCandidateCode)))
-    );
-  });
-}
-
 async function getLibraries(req, res) {
   try {
     const libraries = await Library.find().sort({ created_at: -1 }).lean();
@@ -48,7 +20,7 @@ async function getLibraries(req, res) {
 
 async function createLibrary(req, res) {
   try {
-    const { name, code, assigned_programs, location = '', description = '', is_active = true } = req.body || {};
+    const { name, code, description = '', is_active = true } = req.body || {};
 
     if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'Library name is required.' });
@@ -56,13 +28,9 @@ async function createLibrary(req, res) {
     if (!code || !String(code).trim()) {
       return res.status(400).json({ error: 'Library code is required.' });
     }
-    if (!Array.isArray(assigned_programs) || assigned_programs.length === 0) {
-      return res.status(400).json({ error: 'Please assign at least one course/program (e.g., B.Tech or Pharmacy) to this library.' });
-    }
 
     const cleanName = String(name).trim();
     const cleanCode = String(code).trim().toUpperCase();
-    const cleanPrograms = [...new Set(assigned_programs.map(p => String(p).trim()).filter(Boolean))];
 
     const existing = await Library.findOne({
       $or: [
@@ -82,8 +50,6 @@ async function createLibrary(req, res) {
     const library = await Library.create({
       name: cleanName,
       code: cleanCode,
-      assigned_programs: cleanPrograms,
-      location: String(location || '').trim(),
       description: String(description || '').trim(),
       is_active: Boolean(is_active)
     });
@@ -92,11 +58,11 @@ async function createLibrary(req, res) {
       actor_id: req.user?.patron_id || 'ADMIN',
       action_key: 'library.create',
       target_resource: 'LIBRARY',
-      payload: { name: library.name, code: library.code, assigned_programs: library.assigned_programs }
+      payload: { name: library.name, code: library.code }
     }).catch(() => {});
 
     res.status(201).json({
-      message: `Library "${library.name}" created and scoped to ${library.assigned_programs.join(', ')}.`,
+      message: `Library "${library.name}" created successfully.`,
       library: { ...library.toObject(), id: library._id.toString() }
     });
   } catch (err) {
@@ -116,10 +82,8 @@ async function updateLibrary(req, res) {
     const {
       name,
       code,
-      assigned_programs,
-      mapped_branches,
+      mapped_colleges,
       mapped_staff,
-      location,
       description,
       is_active
     } = req.body || {};
@@ -130,15 +94,37 @@ async function updateLibrary(req, res) {
     if (code !== undefined && String(code).trim()) {
       library.code = String(code).trim().toUpperCase();
     }
-    if (Array.isArray(assigned_programs)) {
-      const cleanPrograms = [...new Set(assigned_programs.map(p => String(p).trim()).filter(Boolean))];
-      if (cleanPrograms.length === 0) {
-        return res.status(400).json({ error: 'At least one program/course must remain assigned.' });
+    if (Array.isArray(mapped_colleges)) {
+      const seen = new Set();
+      const cleanedColleges = mapped_colleges
+        .filter(c => c && c.id !== undefined && (c.code || c.id !== undefined))
+        .map(c => ({
+          id: Number(c.id),
+          code: String(c.code || c.id).trim()
+        }))
+        .filter(c => {
+          if (Number.isNaN(c.id) || !c.code || seen.has(c.id)) return false;
+          seen.add(c.id);
+          return true;
+        });
+
+      const collegeIds = cleanedColleges.map(c => c.id);
+      if (collegeIds.length > 0) {
+        const conflictingLibraries = await Library.find({
+          _id: { $ne: library._id },
+          'mapped_colleges.id': { $in: collegeIds }
+        }).lean();
+
+        if (conflictingLibraries.length > 0) {
+          const conflictLib = conflictingLibraries[0];
+          const conflictCol = (conflictLib.mapped_colleges || []).find(mc => collegeIds.includes(Number(mc.id)));
+          return res.status(409).json({
+            error: `College "${conflictCol?.code || conflictCol?.id}" is already linked to "${conflictLib.name}". One college can only be linked to a single library.`
+          });
+        }
       }
-      library.assigned_programs = cleanPrograms;
-    }
-    if (Array.isArray(mapped_branches)) {
-      library.mapped_branches = [...new Set(mapped_branches.map(b => String(b).trim()).filter(Boolean))];
+
+      library.mapped_colleges = cleanedColleges;
     }
     if (Array.isArray(mapped_staff)) {
       library.mapped_staff = mapped_staff
@@ -150,7 +136,6 @@ async function updateLibrary(req, res) {
           role: String(s.role || 'Librarian').trim()
         }));
     }
-    if (location !== undefined) library.location = String(location || '').trim();
     if (description !== undefined) library.description = String(description || '').trim();
     if (is_active !== undefined) library.is_active = Boolean(is_active);
 
@@ -160,7 +145,11 @@ async function updateLibrary(req, res) {
       actor_id: req.user?.patron_id || 'ADMIN',
       action_key: 'library.update',
       target_resource: 'LIBRARY',
-      payload: { id: library._id.toString(), name: library.name, assigned_programs: library.assigned_programs }
+      payload: {
+        id: library._id.toString(),
+        name: library.name,
+        mapped_colleges: (library.mapped_colleges || []).map(c => c.code)
+      }
     }).catch(() => {});
 
     res.json({
@@ -195,48 +184,23 @@ async function deleteLibrary(req, res) {
   }
 }
 
-async function getAvailablePrograms(req, res) {
-  const programsMap = new Map();
-
-  // 1. Seed with SDMS live courses & branches if available
+async function getAvailableColleges(req, res) {
   try {
     const p = getPool();
-    const [courses] = await p.query('SELECT id, name, code FROM courses ORDER BY name ASC');
-    const [branches] = await p.query('SELECT id, course_id, name, code FROM course_branches ORDER BY name ASC');
+    const [rows] = await p.query(
+      'SELECT id, name, code, is_active FROM colleges WHERE is_active = 1 OR is_active IS NULL ORDER BY name ASC'
+    );
+    const colleges = (rows || []).map(c => ({
+      id: Number(c.id),
+      name: String(c.name || '').trim(),
+      code: String(c.code || '').trim()
+    })).filter(c => c.name);
 
-    for (const c of courses) {
-      const label = String(c.name || c.code || '').trim();
-      if (!label) continue;
-      const key = normalizeProgramName(label);
-      const courseBranches = branches
-        .filter(b => b.course_id === c.id)
-        .map(b => String(b.name || b.code || '').trim())
-        .filter(Boolean);
-
-      programsMap.set(key, {
-        name: label,
-        code: String(c.code || label).trim().toUpperCase(),
-        branches: [...new Set(courseBranches)],
-        source: 'SDMS'
-      });
-    }
+    res.json({ colleges });
   } catch (err) {
-    console.warn('SDMS courses lookup fallback:', err.message);
+    console.error('Error fetching SDMS colleges:', err.message);
+    res.status(500).json({ error: 'Failed to fetch available colleges from SDMS', colleges: [] });
   }
-
-  // 2. Ensure standard institutional courses exist if SDMS returned none
-  if (programsMap.size === 0) {
-    for (const item of FALLBACK_PROGRAMS) {
-      programsMap.set(normalizeProgramName(item.name), {
-        ...item,
-        source: 'Standard'
-      });
-    }
-  }
-
-  res.json({
-    programs: Array.from(programsMap.values())
-  });
 }
 
 async function getScopedLibraryData(req, res) {
@@ -247,63 +211,38 @@ async function getScopedLibraryData(req, res) {
       return res.status(404).json({ error: 'Library not found.' });
     }
 
-    const assigned = library.assigned_programs || [];
-    const scopedBranches = new Set(library.mapped_branches || []);
+    const mappedColleges = Array.isArray(library.mapped_colleges) ? library.mapped_colleges : [];
+    const collegeIds = mappedColleges.map(c => Number(c.id)).filter(n => !Number.isNaN(n));
     let scopedStudents = [];
 
-    // Fetch strictly scoped branches & sample students from SDMS matching ONLY assigned_programs
-    try {
-      const p = getPool();
-      const [courses] = await p.query('SELECT id, name, code FROM courses');
-      const matchingCourseIds = courses
-        .filter(c => programMatches(assigned, c.name, c.code))
-        .map(c => c.id);
-
-      if (matchingCourseIds.length > 0) {
-        const placeholders = matchingCourseIds.map(() => '?').join(',');
-        const [branches] = await p.query(
-          `SELECT id, name, code FROM course_branches WHERE course_id IN (${placeholders}) ORDER BY name ASC`,
-          matchingCourseIds
-        );
-        branches.forEach(b => {
-          const bName = String(b.name || b.code || '').trim();
-          if (bName) scopedBranches.add(bName);
-        });
-
+    if (collegeIds.length > 0) {
+      try {
+        const p = getPool();
+        const placeholders = collegeIds.map(() => '?').join(',');
         const [students] = await p.query(
-          `SELECT s.id, s.student_name, s.pin_no, r.roll_number, b.name AS branch_name, c.name AS course_name, c.code AS course_code
+          `SELECT s.id, s.student_name, s.pin_no, r.roll_number, col.name AS college_name, col.code AS college_code
            FROM students s
            LEFT JOIN student_roll_numbers r ON s.id = r.student_id
-           LEFT JOIN course_branches b ON s.branch_id = b.id
-           LEFT JOIN courses c ON s.course_id = c.id
-           WHERE s.course_id IN (${placeholders})
+           LEFT JOIN colleges col ON s.college_id = col.id
+           WHERE s.college_id IN (${placeholders})
            ORDER BY s.id DESC
            LIMIT 25`,
-          matchingCourseIds
+          collegeIds
         );
-        scopedStudents = students.map(s => ({
+        scopedStudents = (students || []).map(s => ({
           id: s.id,
           name: s.student_name || 'Student',
           pin_no: s.pin_no || s.roll_number || `STU-${s.id}`,
-          branch_name: s.branch_name || 'General',
-          course_name: s.course_name || s.course_code || assigned[0]
+          college_name: s.college_name || s.college_code || 'College'
         }));
-      }
-    } catch (err) {
-      console.warn('SDMS scoped data fallback:', err.message);
-    }
-
-    // Also include fallback branches strictly for matching assigned programs if none came from SDMS
-    for (const fb of FALLBACK_PROGRAMS) {
-      if (programMatches(assigned, fb.name, fb.code)) {
-        fb.branches.forEach(b => scopedBranches.add(b));
+      } catch (err) {
+        console.warn('SDMS scoped college students lookup error:', err.message);
       }
     }
 
     res.json({
       library: { ...library, id: library._id.toString() },
-      assigned_programs: assigned,
-      available_branches: Array.from(scopedBranches).sort(),
+      mapped_colleges: mappedColleges,
       scoped_students: scopedStudents
     });
   } catch (err) {
@@ -317,6 +256,6 @@ module.exports = {
   createLibrary,
   updateLibrary,
   deleteLibrary,
-  getAvailablePrograms,
+  getAvailableColleges,
   getScopedLibraryData
 };

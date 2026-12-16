@@ -5,6 +5,7 @@ const Fine = require('../models/Fine');
 const User = require('../models/User');
 const Setting = require('../models/Setting');
 const Reservation = require('../models/Reservation');
+const Library = require('../models/Library');
 const { logAudit } = require('../services/auditService');
 const sdmsService = require('../services/sdmsService');
 const hrmsService = require('../services/hrmsService');
@@ -14,10 +15,20 @@ const db = require('../config/db');
 // 1. Issue Book to Patron (Persisted dynamically in MongoDB)
 async function issueBook(req, res) {
   try {
-    const { barcode, barcodes, books: reqBooks, patron_id, user_id, due_date, loan_days } = req.body || {};
+    const { barcode, barcodes, books: reqBooks, patron_id, user_id, due_date, loan_days, library_id } = req.body || {};
     const patronType = String(req.body?.patron_type || 'student').trim().toLowerCase();
     if (!['student', 'faculty'].includes(patronType)) {
       return res.status(400).json({ error: 'Patron type must be student or faculty.' });
+    }
+
+    const effectiveLibId = library_id || req.user?.library_id || null;
+    let resolvedLib = null;
+    let allowedCollegeIds = [];
+    if (effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)) {
+      resolvedLib = await Library.findById(effectiveLibId).lean();
+      if (resolvedLib && Array.isArray(resolvedLib.mapped_colleges)) {
+        allowedCollegeIds = resolvedLib.mapped_colleges.map(c => Number(c.id)).filter(n => !Number.isNaN(n));
+      }
     }
 
     // 1. Collect all barcodes / book numbers to issue
@@ -42,6 +53,7 @@ async function issueBook(req, res) {
 
     let patronName = req.body.patron_name ? String(req.body.patron_name).trim() : '';
     let patronDept = req.body.department ? String(req.body.department).trim() : 'General';
+    let patronCollegeCode = '';
 
     if (patronType === 'faculty') {
       const hrmsEmployee = await hrmsService.getEmployeeByEmpNo(cleanPatronId);
@@ -51,10 +63,17 @@ async function issueBook(req, res) {
       patronName = hrmsEmployee.name || patronName || cleanPatronId;
       patronDept = hrmsEmployee.department || patronDept;
     } else {
-      const sdmsStudent = await sdmsService.getStudentByPin(cleanPatronId).catch(() => null);
+      if (resolvedLib && allowedCollegeIds.length === 0) {
+        return res.status(403).json({ error: `Library "${resolvedLib.name}" has no colleges mapped yet. Please map colleges in Library Mapping first.` });
+      }
+      const sdmsStudent = await sdmsService.getStudentByPin(cleanPatronId, allowedCollegeIds).catch(() => null);
+      if (resolvedLib && !sdmsStudent) {
+        return res.status(403).json({ error: `Student "${cleanPatronId}" does not belong to any college mapped to "${resolvedLib.name}".` });
+      }
       if (sdmsStudent) {
         patronName = sdmsStudent.name || patronName || cleanPatronId;
         patronDept = sdmsStudent.department || patronDept;
+        patronCollegeCode = sdmsStudent.college_code || '';
       } else if (!patronName) {
         patronName = `Student #${cleanPatronId}`;
       }
@@ -157,6 +176,10 @@ async function issueBook(req, res) {
         return res.status(404).json({ error: `Book with barcode/accession [${cleanBarcode}] not found in catalog.` });
       }
 
+      if (resolvedLib && book.library_id && book.library_id.toString() !== resolvedLib._id.toString()) {
+        return res.status(403).json({ error: `Book "${book.title}" belongs to another library (${book.library_name || 'Other'}) and cannot be issued from "${resolvedLib.name}".` });
+      }
+
       if (book.available <= 0) {
         return res.status(400).json({ error: `All copies of "${book.title}" are currently on loan.` });
       }
@@ -206,6 +229,8 @@ async function issueBook(req, res) {
         patron_type: patronType,
         patron_name: patronName,
         department: patronDept,
+        library_id: resolvedLib ? resolvedLib._id : (book.library_id || null),
+        college_code: patronCollegeCode,
         shelf_location: book.shelf || '',
         staff_id: req.user?.userId || 'ADMIN',
         issue_date: issueDate,
@@ -622,7 +647,13 @@ async function renewLoan(req, res) {
 // 4. Get Active Circulation Loans (Live from MongoDB Atlas)
 async function getActiveLoans(req, res) {
   try {
-    const rawLoans = await Loan.find().sort({ created_at: -1 }).lean();
+    const { library_id } = req.query || {};
+    const loanQuery = {};
+    const effectiveLibId = library_id || req.user?.library_id || null;
+    if (effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)) {
+      loanQuery.library_id = effectiveLibId;
+    }
+    const rawLoans = await Loan.find(loanQuery).sort({ created_at: -1 }).lean();
     const bookIds = [...new Set(rawLoans.map(loan => loan.book_id?.toString()).filter(Boolean))];
     const catalogBooks = bookIds.length
       ? await Book.find({ _id: { $in: bookIds } }).select('shelf').lean()
@@ -653,6 +684,8 @@ async function getActiveLoans(req, res) {
         patronId: l.patron_id,
         patronType: l.patron_type || 'student',
         department: l.department || 'General',
+        library_id: l.library_id ? l.library_id.toString() : null,
+        college_code: l.college_code || '',
         shelfLocation: l.shelf_location || shelfByBookId.get(l.book_id?.toString()) || 'Not mapped in catalog',
         issue_date: issueDate.toISOString(),
         due_date: dueDate.toISOString(),

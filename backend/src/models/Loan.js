@@ -37,6 +37,16 @@ const loanSchema = new mongoose.Schema(
       type: String,
       default: 'General'
     },
+    library_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Library',
+      default: null
+    },
+    college_code: {
+      type: String,
+      default: '',
+      trim: true
+    },
     staff_id: {
       type: String,
       default: 'ADMIN'

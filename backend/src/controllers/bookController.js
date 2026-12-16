@@ -1,14 +1,21 @@
+const mongoose = require('mongoose');
 const Book = require('../models/Book');
 const Loan = require('../models/Loan');
 const Category = require('../models/Category');
+const Library = require('../models/Library');
 const { logAudit } = require('../services/auditService');
 
 
 
 async function getBooks(req, res) {
   try {
-    const { q, category, available_only, page, limit } = req.query || {};
+    const { q, category, available_only, page, limit, library_id } = req.query || {};
     const query = {};
+
+    const effectiveLibId = library_id || req.user?.library_id || null;
+    if (effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)) {
+      query.library_id = effectiveLibId;
+    }
 
     if (category && category !== 'All') {
       query.category = { $regex: new RegExp(`^${category}$`, 'i') };
@@ -143,6 +150,9 @@ async function getBooks(req, res) {
       available,
       publisher: b.publisher,
       edition: b.edition,
+      library_id: b.library_id ? b.library_id.toString() : null,
+      library_name: b.library_name || '',
+      library_code: b.library_code || '',
       copies_detail: copiesDetail
       };
     });
@@ -246,11 +256,18 @@ async function createBook(req, res) {
       available, 
       publisher, 
       edition,
-      copies_detail 
+      copies_detail,
+      library_id
     } = req.body || {};
 
     if (!title || !author) {
       return res.status(400).json({ error: 'Book title and author are required' });
+    }
+
+    const effectiveLibId = library_id || req.user?.library_id || null;
+    let resolvedLib = null;
+    if (effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)) {
+      resolvedLib = await Library.findById(effectiveLibId).lean();
     }
 
     const copies = Math.max(1, parseInt(total, 10) || 1);
@@ -293,6 +310,9 @@ async function createBook(req, res) {
       available: available !== undefined ? parseInt(available, 10) : finalCopiesDetail.length,
       publisher: publisher ? publisher.trim() : 'Institutional Press',
       edition: edition ? edition.trim() : 'Standard Edition',
+      library_id: resolvedLib ? resolvedLib._id : null,
+      library_name: resolvedLib ? resolvedLib.name : '',
+      library_code: resolvedLib ? resolvedLib.code : '',
       copies_detail: finalCopiesDetail
     });
 
@@ -323,9 +343,15 @@ async function createBook(req, res) {
 
 async function bulkCreateBooks(req, res) {
   try {
-    const { books } = req.body || {};
+    const { books, library_id } = req.body || {};
     if (!Array.isArray(books) || books.length === 0) {
       return res.status(400).json({ error: 'Array of books is required' });
+    }
+
+    const effectiveLibId = library_id || req.user?.library_id || null;
+    let resolvedLib = null;
+    if (effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)) {
+      resolvedLib = await Library.findById(effectiveLibId).lean();
     }
 
     const createdBooks = [];
@@ -396,6 +422,9 @@ async function bulkCreateBooks(req, res) {
           available: item.available !== undefined ? parseInt(item.available, 10) : finalCopiesDetail.length,
           publisher: (item.publisher || item.publisherName || item['publisher Name'] || 'BPB Publication').trim() || 'BPB Publication',
           edition: (item.edition || item.year || item['Year Of Publication'] || 'Standard Edition').trim() || 'Standard Edition',
+          library_id: resolvedLib ? resolvedLib._id : null,
+          library_name: resolvedLib ? resolvedLib.name : '',
+          library_code: resolvedLib ? resolvedLib.code : '',
           copies_detail: finalCopiesDetail
         });
 

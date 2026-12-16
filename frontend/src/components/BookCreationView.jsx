@@ -10,11 +10,21 @@ import {
 
 export default function BookCreationView({ 
   books = [],
+  currentUser = null,
+  libraries = [],
   onAddBook, 
   onBulkAddBooks,
   onNavigate, 
   onToast 
 }) {
+  const isSuperadmin = (currentUser?.role || '').toLowerCase() === 'superadmin';
+  const [selectedLibraryId, setSelectedLibraryId] = useState(() => currentUser?.library_id || '');
+
+  useEffect(() => {
+    if (!isSuperadmin && currentUser?.library_id) {
+      setSelectedLibraryId(currentUser.library_id);
+    }
+  }, [currentUser?.library_id, isSuperadmin]);
   const [activeTab, setActiveTab] = useState('catalog'); // 'catalog' | 'excel' | 'categories'
 
   // Modals state
@@ -231,6 +241,7 @@ export default function BookCreationView({
       available: copyCount,
       publisher: publisher.trim() || 'BPB Publication',
       edition: edition.trim() || 'Standard Edition',
+      library_id: (!isSuperadmin ? currentUser?.library_id : selectedLibraryId) || null,
       copies_detail: finalCopies
     };
 
@@ -590,14 +601,15 @@ export default function BookCreationView({
     }));
 
     try {
+      const effectiveLibId = (!isSuperadmin ? currentUser?.library_id : selectedLibraryId) || null;
       if (onBulkAddBooks) {
-        const res = await onBulkAddBooks(payload);
+        const res = await onBulkAddBooks(payload, effectiveLibId);
         setImportCount(res?.count || payload.length);
       } else {
         const res = await fetch('/api/books/bulk', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ books: payload })
+          body: JSON.stringify({ books: payload, library_id: effectiveLibId })
         });
         const data = await res.json();
         setImportCount(data.imported_count || payload.length);
@@ -1627,6 +1639,28 @@ export default function BookCreationView({
             </div>
 
             <form onSubmit={handleCreateBookSubmit} className="space-y-4 text-xs">
+              {/* Target Library */}
+              {libraries.length > 0 && (
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">
+                    Library {isSuperadmin ? '(Optional)' : '*'}
+                  </label>
+                  <select
+                    value={selectedLibraryId}
+                    disabled={!isSuperadmin && Boolean(currentUser?.library_id)}
+                    onChange={(e) => setSelectedLibraryId(e.target.value)}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 bg-white focus:outline-none focus:border-zinc-900 disabled:bg-zinc-100 disabled:text-zinc-600"
+                  >
+                    {isSuperadmin && <option value="">-- Global / Unassigned --</option>}
+                    {libraries.map(lib => (
+                      <option key={lib.id} value={lib.id}>
+                        {lib.name} ({lib.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* Title & Author */}
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
