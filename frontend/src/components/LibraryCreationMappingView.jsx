@@ -93,15 +93,6 @@ export default function LibraryCreationMappingView({ authToken, onToast }) {
 
   const handleNameChange = (val) => {
     setFormName(val);
-    if (!codeManuallyEdited && !editingId) {
-      const suggested = val
-        .trim()
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '')
-        .slice(0, 14);
-      setFormCode(suggested ? `LIB-${suggested}` : '');
-    }
   };
 
   const resetForm = () => {
@@ -133,15 +124,18 @@ export default function LibraryCreationMappingView({ authToken, onToast }) {
     try {
       const url = editingId ? `/api/libraries/${editingId}` : '/api/libraries';
       const method = editingId ? 'PUT' : 'POST';
+      const payload = {
+        name: formName.trim(),
+        description: formDescription.trim(),
+        is_active: formActive
+      };
+      if (!editingId) {
+        payload.code = formCode.trim().toUpperCase();
+      }
       const res = await fetch(url, {
         method,
         headers: authHeaders(),
-        body: JSON.stringify({
-          name: formName.trim(),
-          code: formCode.trim().toUpperCase(),
-          description: formDescription.trim(),
-          is_active: formActive
-        })
+        body: JSON.stringify(payload)
       });
 
       const data = await res.json();
@@ -358,20 +352,35 @@ export default function LibraryCreationMappingView({ authToken, onToast }) {
 
             {/* Library Code */}
             <div className="space-y-1">
-              <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-                Library Code *
+              <label className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+                <span>Library Code *</span>
+                {editingId && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium normal-case opacity-75">
+                    <Lock className="w-3 h-3" />
+                    Locked
+                  </span>
+                )}
               </label>
               <input
                 type="text"
                 required
                 value={formCode}
+                disabled={Boolean(editingId)}
+                readOnly={Boolean(editingId)}
                 onChange={(e) => {
+                  if (editingId) return;
                   setCodeManuallyEdited(true);
                   setFormCode(e.target.value.toUpperCase());
                 }}
-                placeholder="e.g. LIB-ENG"
-                className="w-full px-3 py-2 rounded-xl border text-xs font-mono uppercase focus:outline-none"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+                placeholder="e.g. ENGG"
+                className={`w-full px-3 py-2 rounded-xl border text-xs font-mono uppercase focus:outline-none ${
+                  editingId ? 'opacity-65 cursor-not-allowed' : ''
+                }`}
+                style={{
+                  backgroundColor: editingId ? 'var(--background)' : 'var(--surface)',
+                  borderColor: 'var(--border-strong)',
+                  color: 'var(--text-primary)'
+                }}
               />
             </div>
 
