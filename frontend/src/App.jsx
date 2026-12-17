@@ -394,6 +394,9 @@ export default function App() {
               available: b.available !== undefined ? b.available : (b.available_copies !== undefined ? b.available_copies : copyCount),
               publisher: b.publisher,
               edition: b.edition,
+              library_id: b.library_id || null,
+              library_name: b.library_name || '',
+              library_code: b.library_code || '',
               copies_detail: copiesDetail
             };
           });
@@ -1729,6 +1732,7 @@ export default function App() {
             <AllBooksView
               books={books}
               loans={loans}
+              libraries={libraries}
               onRefresh={refreshBooksAndLoans}
               onUpdateBook={handleUpdateBook}
               onDeleteBook={handleDeleteBook}

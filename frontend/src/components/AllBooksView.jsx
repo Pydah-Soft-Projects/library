@@ -18,6 +18,7 @@ const searchMatchRank = (value, query) => {
 export default function AllBooksView({
   books = [],
   loans = [],
+  libraries = [],
   onUpdateBook,
   onDeleteBook,
   onSelectIssue,
@@ -26,6 +27,7 @@ export default function AllBooksView({
   onToast
 }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedLibrary, setSelectedLibrary] = useState('All');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [activeTab, setActiveTab] = useState('available'); // 'available' | 'total' | 'issued'
   const [viewMode, setViewMode] = useState('table'); // 'table' | 'grid'
@@ -49,38 +51,82 @@ export default function AllBooksView({
     onRefresh?.();
   };
 
-  // Reset to first section whenever search filter, category, tab, or page size changes
+  // Reset to first section whenever search filter, library, category, tab, or page size changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedCategory, activeTab, pageSize]);
+  }, [searchTerm, selectedLibrary, selectedCategory, activeTab, pageSize]);
+
+  const libraryOptions = useMemo(() => {
+    const map = new Map();
+    (Array.isArray(libraries) ? libraries : []).forEach(lib => {
+      const id = String(lib.id || lib._id || '').trim();
+      if (!id) return;
+      map.set(id, {
+        id,
+        name: lib.name || lib.code || 'Library',
+        code: lib.code || ''
+      });
+    });
+    books.forEach(book => {
+      const id = String(book.library_id || '').trim();
+      if (id && !map.has(id)) {
+        map.set(id, {
+          id,
+          name: book.library_name || book.library_code || 'Library',
+          code: book.library_code || ''
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [libraries, books]);
+
+  const getBookLibraryId = (book) =>
+    String(book?.library_id?._id || book?.library_id?.id || book?.library_id || '').trim();
+
+  const matchesSelectedLibrary = (book) => {
+    if (selectedLibrary === 'All') return true;
+    return getBookLibraryId(book) === selectedLibrary;
+  };
+
+  const libraryScopedBooks = useMemo(
+    () => books.filter(matchesSelectedLibrary),
+    [books, selectedLibrary]
+  );
 
   const [dynamicCategories, setDynamicCategories] = useState(['All']);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('lm_categories');
+      const saved = selectedLibrary === 'All' ? localStorage.getItem('lm_categories') : null;
       const savedList = saved ? JSON.parse(saved).map(c => typeof c === 'string' ? c : c.name) : [];
-      const bookCats = books.map(b => b.category).filter(Boolean);
+      const bookCats = libraryScopedBooks.map(b => b.category).filter(Boolean);
       const uniqueCats = ['All', ...new Set([...savedList, ...bookCats])];
       setDynamicCategories(uniqueCats);
+      if (selectedCategory !== 'All' && !uniqueCats.includes(selectedCategory)) {
+        setSelectedCategory('All');
+      }
     } catch {
-      const bookCats = books.map(b => b.category).filter(Boolean);
-      setDynamicCategories(['All', ...new Set(bookCats)]);
+      const bookCats = libraryScopedBooks.map(b => b.category).filter(Boolean);
+      const uniqueCats = ['All', ...new Set(bookCats)];
+      setDynamicCategories(uniqueCats);
+      if (selectedCategory !== 'All' && !uniqueCats.includes(selectedCategory)) {
+        setSelectedCategory('All');
+      }
     }
-  }, [books]);
+  }, [libraryScopedBooks, selectedLibrary]);
 
-  // Fast single-pass summary calculation with useMemo
+  // Fast single-pass summary calculation with useMemo (scoped to selected library)
   const { totalCopies, availableCopies } = useMemo(() => {
     let tot = 0;
     let avail = 0;
-    for (let i = 0; i < books.length; i++) {
-      const b = books[i];
+    for (let i = 0; i < libraryScopedBooks.length; i++) {
+      const b = libraryScopedBooks[i];
       const t = b.total !== undefined ? Number(b.total) : (Number(b.total_copies) || 1);
       tot += t;
       avail += b.available !== undefined && b.available !== null ? Number(b.available) : t;
     }
     return { totalCopies: tot, availableCopies: avail };
-  }, [books]);
+  }, [libraryScopedBooks]);
 
   const formatAccessionRange = (acc) => {
     if (!acc) return '—';
@@ -104,6 +150,7 @@ export default function AllBooksView({
       ];
       const textValues = [book.title, book.author, book.shelf, book.isbn];
       const allValues = [...identifierValues, ...textValues];
+      const matchLib = matchesSelectedLibrary(book);
       const matchCat = selectedCategory === 'All' || book.category === selectedCategory;
       const matchQuery = !q || allValues.some(value =>
         String(value || '').toLowerCase().includes(q) ||
@@ -114,7 +161,7 @@ export default function AllBooksView({
       return {
         book,
         index,
-        matches: matchCat && matchQuery,
+        matches: matchLib && matchCat && matchQuery,
         rank: Math.min(identifierRank, Number.isFinite(textRank) ? textRank + 3 : textRank)
       };
     });
@@ -122,7 +169,7 @@ export default function AllBooksView({
       .filter(item => item.matches)
       .sort((a, b) => a.rank - b.rank || a.index - b.index)
       .map(item => item.book);
-  }, [books, selectedCategory, searchTerm]);
+  }, [books, selectedLibrary, selectedCategory, searchTerm]);
 
   // Flat list of available copies (only computed when activeTab === 'available' for fast loading)
   const availableCopiesList = useMemo(() => {
@@ -136,6 +183,9 @@ export default function AllBooksView({
       const book = books[i];
       const availCount = book.available !== undefined ? Number(book.available) : (Number(book.total) || 1);
       if (availCount <= 0) continue;
+
+      const matchLib = matchesSelectedLibrary(book);
+      if (!matchLib) continue;
 
       const matchCat = selectedCategory === 'All' || book.category === selectedCategory;
       if (!matchCat) continue;
@@ -210,7 +260,7 @@ export default function AllBooksView({
       .sort((a, b) => a.rank - b.rank ||
         String(a.item.accession).localeCompare(String(b.item.accession), undefined, { numeric: true }))
       .map(entry => entry.item);
-  }, [books, selectedCategory, searchTerm, activeTab]);
+  }, [books, selectedLibrary, selectedCategory, searchTerm, activeTab]);
 
   const filteredIssuedLoans = useMemo(() => {
     const q = searchTerm.toLowerCase().trim();
@@ -220,6 +270,7 @@ export default function AllBooksView({
       ) || books.find(book =>
         String(book.title || '').trim().toLowerCase() === String(loan.bookTitle || loan.book_title || '').trim().toLowerCase()
       );
+      const matchesLibrary = selectedLibrary === 'All' || getBookLibraryId(linkedBook) === selectedLibrary || String(loan.library_id || '') === selectedLibrary;
       const matchesCategory = selectedCategory === 'All' || (linkedBook?.category || 'General') === selectedCategory;
       const codeValues = [loan.accession, loan.bookBarcode, loan.book_barcode];
       const textValues = [
@@ -238,13 +289,13 @@ export default function AllBooksView({
             : Number.isFinite(textRank)
               ? textRank + 2
               : Number.POSITIVE_INFINITY;
-      return { loan, index, matches: matchesCategory && Number.isFinite(rank), rank };
+      return { loan, index, matches: matchesLibrary && matchesCategory && Number.isFinite(rank), rank };
     });
     return rankedLoans
       .filter(item => item.matches)
       .sort((a, b) => a.rank - b.rank || a.index - b.index)
       .map(item => item.loan);
-  }, [activeLoans, books, searchTerm, selectedCategory]);
+  }, [activeLoans, books, searchTerm, selectedLibrary, selectedCategory]);
 
   // Dynamic Pagination Calculations
   const currentItemsCount = activeTab === 'available'
@@ -322,7 +373,7 @@ export default function AllBooksView({
           <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
             activeTab === 'issued' ? 'bg-amber-100 text-amber-800' : 'bg-zinc-100 text-zinc-600'
           }`}>
-            {activeLoans.length.toLocaleString()}
+            {filteredIssuedLoans.length.toLocaleString()}
           </span>
         </button>
       </div>
@@ -345,6 +396,24 @@ export default function AllBooksView({
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
+            {/* Library Dropdown Filter */}
+            <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+              <span className="hidden sm:inline">Library:</span>
+              <select
+                value={selectedLibrary}
+                onChange={(e) => setSelectedLibrary(e.target.value)}
+                className="px-2.5 py-1.5 border border-zinc-200 rounded-lg text-xs font-semibold text-zinc-800 bg-white focus:outline-none focus:border-blue-600 cursor-pointer max-w-[220px]"
+                title="Filter by library"
+              >
+                <option value="All">All Libraries</option>
+                {libraryOptions.map(lib => (
+                  <option key={lib.id} value={lib.id}>
+                    {lib.code ? `${lib.name} (${lib.code})` : lib.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Category Dropdown Filter */}
             <div className="flex items-center gap-1.5 text-xs text-zinc-500">
               <span className="hidden sm:inline">Category:</span>
@@ -419,7 +488,7 @@ export default function AllBooksView({
           <div className="py-16 text-center border-t border-b border-zinc-200">
             <p className="text-xs text-zinc-500">No available copies currently match your search or filter.</p>
             <button
-              onClick={() => { setSearchTerm(''); setSelectedCategory('All'); }}
+              onClick={() => { setSearchTerm(''); setSelectedLibrary('All'); setSelectedCategory('All'); }}
               className="mt-2 text-xs font-medium text-zinc-900 underline"
             >
               Clear Filters
@@ -545,7 +614,7 @@ export default function AllBooksView({
           <div className="py-16 text-center border-t border-b border-zinc-200">
             <p className="text-xs text-zinc-500">No issued books currently match your search or filter.</p>
             <button
-              onClick={() => { setSearchTerm(''); setSelectedCategory('All'); }}
+              onClick={() => { setSearchTerm(''); setSelectedLibrary('All'); setSelectedCategory('All'); }}
               className="mt-2 text-xs font-medium text-zinc-900 underline"
             >
               Clear Filters
@@ -605,7 +674,7 @@ export default function AllBooksView({
           <div className="py-16 text-center border-t border-b border-zinc-200">
             <p className="text-xs text-zinc-500">No books found matching your search or filters.</p>
             <button
-              onClick={() => { setSearchTerm(''); setSelectedCategory('All'); }}
+              onClick={() => { setSearchTerm(''); setSelectedLibrary('All'); setSelectedCategory('All'); }}
               className="mt-2 text-xs font-medium text-zinc-900 underline"
             >
               Clear Filters
