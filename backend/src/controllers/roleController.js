@@ -414,7 +414,13 @@ async function setUserPagePrivilegeOverride(req, res) {
 
 async function getHrmsUserRoles(req, res) {
   try {
-    const assignments = await HrmsUserRole.find().sort({ assigned_at: -1 }).lean();
+    const { library_id } = req.query || {};
+    const effectiveLibId = library_id || (req.user && req.user.role?.toLowerCase() !== 'superadmin' ? req.user.library_id : null);
+    const libFilter = effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)
+      ? { library_id: effectiveLibId }
+      : {};
+
+    const assignments = await HrmsUserRole.find(libFilter).sort({ assigned_at: -1 }).lean();
     const map = {};
 
     // 1. Fetch live employee details directly from HRMS for each assigned user
@@ -451,7 +457,7 @@ async function getHrmsUserRoles(req, res) {
     }));
 
     // 2. ALSO fetch all users stored directly in the `User` collection (users table)
-    const dbUsers = await User.find().select('-password').sort({ created_at: -1 }).lean();
+    const dbUsers = await User.find(libFilter).select('-password').sort({ created_at: -1 }).lean();
     const existingEmpNos = new Set(assignments.map(a => String(a.emp_no).toLowerCase().trim()));
 
     const mappedDbUsers = [];

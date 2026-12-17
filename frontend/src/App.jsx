@@ -1771,6 +1771,8 @@ export default function App() {
               students={students}
               loans={loans}
               fines={fines}
+              currentUser={currentUser}
+              libraries={libraries}
               onAddStudent={handleAddStudent}
               onToggleFreeze={handleToggleFreeze}
               onToast={addToast}

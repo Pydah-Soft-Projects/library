@@ -26,7 +26,8 @@ const ROLE_COLORS = {
   rose: 'bg-rose-50 text-rose-700 border-rose-200'
 };
 
-export default function UserManagementView({ onToast }) {
+export default function UserManagementView({ currentUser = null, libraries: propLibraries = [], onToast }) {
+  const isSuperadmin = (currentUser?.role || '').toLowerCase() === 'superadmin';
   const [activeTab, setActiveTab] = useState('mapped_users'); // 'mapped_users' | 'roles'
   const [loading, setLoading] = useState(false);
 
@@ -41,7 +42,13 @@ export default function UserManagementView({ onToast }) {
   });
   const [roles, setRoles] = useState([]);
   const [departments, setDepartments] = useState([]);
-  const [libraries, setLibraries] = useState([]);
+  const [libraries, setLibraries] = useState(propLibraries);
+
+  useEffect(() => {
+    if (Array.isArray(propLibraries) && propLibraries.length > 0) {
+      setLibraries(propLibraries);
+    }
+  }, [propLibraries]);
 
   useEffect(() => {
     try {
@@ -54,6 +61,7 @@ export default function UserManagementView({ onToast }) {
   // Search in Mapped Users
   const [userSearchTerm, setUserSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('All');
+  const [libraryFilter, setLibraryFilter] = useState(() => (!isSuperadmin && currentUser?.library_id ? currentUser.library_id : 'All'));
 
   // Modals state
   const [isCreateUserModalOpen, setIsCreateUserModalOpen] = useState(false);
@@ -71,9 +79,16 @@ export default function UserManagementView({ onToast }) {
     verifiedEmployee: null,
     verifying: false,
     role_name: '',
-    library_id: '',
+    library_id: !isSuperadmin && currentUser?.library_id ? currentUser.library_id : '',
     page_privileges: []
   });
+
+  useEffect(() => {
+    if (!isSuperadmin && currentUser?.library_id) {
+      setLibraryFilter(currentUser.library_id);
+      setUserForm(prev => ({ ...prev, library_id: currentUser.library_id }));
+    }
+  }, [currentUser?.library_id, isSuperadmin]);
 
   // Create Role Form State
   const [roleForm, setRoleForm] = useState({
@@ -88,7 +103,8 @@ export default function UserManagementView({ onToast }) {
     setLoading(true);
     try {
       // Strictly fetch mapped library staff users from HRMS assignments
-      const assignRes = await fetch('/api/roles/assignments');
+      const libQuery = !isSuperadmin && currentUser?.library_id ? `?library_id=${encodeURIComponent(currentUser.library_id)}` : '';
+      const assignRes = await fetch(`/api/roles/assignments${libQuery}`);
       const assignData = await assignRes.json();
       if (assignData && Array.isArray(assignData.users)) {
         setMappedUsers(assignData.users);
@@ -279,7 +295,7 @@ export default function UserManagementView({ onToast }) {
         verifiedEmployee: null,
         verifying: false,
         role_name: '',
-        library_id: '',
+        library_id: !isSuperadmin && currentUser?.library_id ? currentUser.library_id : '',
         page_privileges: []
       });
       setActiveTab('mapped_users');
@@ -397,6 +413,10 @@ export default function UserManagementView({ onToast }) {
 
     const targetRole = roles.find(r => r.name === changeRoleUser.newRole);
     const newPrivileges = targetRole?.page_privileges || ['dashboard', 'all_books'];
+    const targetLibId = !isSuperadmin && currentUser?.library_id
+      ? currentUser.library_id
+      : (changeRoleUser.newLibraryId !== undefined ? changeRoleUser.newLibraryId : changeRoleUser.library_id);
+    const targetLib = libraries.find(l => l.id === targetLibId) || null;
 
     try {
       const res = await fetch('/api/roles/assign', {
@@ -407,6 +427,7 @@ export default function UserManagementView({ onToast }) {
           employee_name: changeRoleUser.name,
           department: changeRoleUser.department,
           role_name: changeRoleUser.newRole,
+          library_id: targetLibId || null,
           page_privileges: newPrivileges
         })
       });
@@ -418,7 +439,14 @@ export default function UserManagementView({ onToast }) {
 
       setMappedUsers(prev => prev.map(u => {
         if (u.emp_no === changeRoleUser.emp_no) {
-          return { ...u, role: changeRoleUser.newRole, page_privileges: newPrivileges };
+          return {
+            ...u,
+            role: changeRoleUser.newRole,
+            library_id: targetLib?.id || null,
+            library_name: targetLib?.name || '',
+            library_code: targetLib?.code || '',
+            page_privileges: newPrivileges
+          };
         }
         return u;
       }));
@@ -580,12 +608,15 @@ export default function UserManagementView({ onToast }) {
   // Filtered mapped users
   const filteredUsers = mappedUsers.filter(u => {
     if (roleFilter !== 'All' && u.role !== roleFilter) return false;
+    if (libraryFilter !== 'All' && u.library_id !== libraryFilter) return false;
     if (!userSearchTerm) return true;
     const q = userSearchTerm.toLowerCase();
     return (
       (u.name && u.name.toLowerCase().includes(q)) ||
       (u.emp_no && u.emp_no.toLowerCase().includes(q)) ||
       (u.department && u.department.toLowerCase().includes(q)) ||
+      (u.library_name && u.library_name.toLowerCase().includes(q)) ||
+      (u.library_code && u.library_code.toLowerCase().includes(q)) ||
       (u.division && u.division.toLowerCase().includes(q)) ||
       (u.email && u.email.toLowerCase().includes(q)) ||
       (u.role && u.role.toLowerCase().includes(q))
@@ -688,7 +719,22 @@ export default function UserManagementView({ onToast }) {
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              {isSuperadmin && libraries.length > 0 && (
+                <select
+                  value={libraryFilter}
+                  onChange={(e) => setLibraryFilter(e.target.value)}
+                  className="px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-700 bg-white focus:outline-none focus:border-blue-600"
+                >
+                  <option value="All">All Libraries ({libraries.length})</option>
+                  {libraries.map(lib => (
+                    <option key={lib.id} value={lib.id}>
+                      {lib.name} ({lib.code})
+                    </option>
+                  ))}
+                </select>
+              )}
+
               <select
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
@@ -806,7 +852,7 @@ export default function UserManagementView({ onToast }) {
                             <div className="flex items-center justify-end">
                               <button
                                 type="button"
-                                onClick={() => setChangeRoleUser({ ...user, newRole: user.role })}
+                                onClick={() => setChangeRoleUser({ ...user, newRole: user.role, newLibraryId: user.library_id || '' })}
                                 className="p-1.5 border border-zinc-200 hover:bg-zinc-100 text-zinc-700 rounded-lg transition-colors cursor-pointer"
                                 title={`Edit ${user.name}`}
                               >
@@ -1137,11 +1183,14 @@ export default function UserManagementView({ onToast }) {
                 </label>
                 <select
                   required={libraries.length > 0}
+                  disabled={!isSuperadmin && Boolean(currentUser?.library_id)}
                   value={userForm.library_id}
                   onChange={(e) => setUserForm(prev => ({ ...prev, library_id: e.target.value }))}
-                  className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 bg-white focus:outline-none focus:border-blue-600 font-medium"
+                  className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 bg-white focus:outline-none focus:border-blue-600 font-medium disabled:bg-zinc-100 disabled:text-zinc-600"
                 >
-                  <option value="">{libraries.length > 0 ? '-- Select Library --' : 'All Libraries (No libraries created yet)'}</option>
+                  {(!currentUser?.library_id || isSuperadmin) && (
+                    <option value="">{libraries.length > 0 ? '-- Select Library --' : 'All Libraries (No libraries created yet)'}</option>
+                  )}
                   {libraries.map(lib => (
                     <option key={lib.id} value={lib.id}>
                       {lib.name} ({lib.code})
@@ -1502,6 +1551,28 @@ export default function UserManagementView({ onToast }) {
             </div>
 
             <form onSubmit={handleChangeRoleSubmit} className="space-y-4 text-xs">
+              {/* Assign Library Dropdown in Edit Modal */}
+              {libraries.length > 0 && (
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1.5">Assigned Library</label>
+                  <select
+                    disabled={!isSuperadmin && Boolean(currentUser?.library_id)}
+                    value={changeRoleUser.newLibraryId ?? changeRoleUser.library_id ?? ''}
+                    onChange={(e) => setChangeRoleUser({ ...changeRoleUser, newLibraryId: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 bg-white focus:outline-none focus:border-blue-600 disabled:bg-zinc-100 disabled:text-zinc-600"
+                  >
+                    {(!currentUser?.library_id || isSuperadmin) && (
+                      <option value="">-- Global / Unassigned --</option>
+                    )}
+                    {libraries.map(lib => (
+                      <option key={lib.id} value={lib.id}>
+                        {lib.name} ({lib.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block font-medium text-zinc-700 mb-2">Select Role</label>
                 <div className="grid sm:grid-cols-2 gap-2.5">
