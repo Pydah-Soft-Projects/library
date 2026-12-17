@@ -290,37 +290,6 @@ export default function AllBooksView({
         </button>
       </div>
 
-      {/* Summary Statistics Strip */}
-      <div className="border-t border-b border-zinc-200 grid grid-cols-2 lg:grid-cols-4 py-2 divide-y sm:divide-y-0 sm:divide-x divide-zinc-200 bg-zinc-50/40">
-        <div className="p-4 bg-blue-50/20">
-          <span className="text-[11px] font-semibold text-blue-800 uppercase tracking-wider block">Total Copies</span>
-          <div className="text-2xl font-bold text-blue-900 mt-0.5">
-            {totalCopies.toLocaleString()}
-          </div>
-          <span className="text-[11px] text-blue-600 mt-0.5 block font-medium">
-            Across {books.length.toLocaleString()} catalog titles
-          </span>
-        </div>
-
-        <div className="p-4 bg-emerald-50/30">
-          <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider block">Available Copies</span>
-          <div className="text-2xl font-bold text-emerald-700 mt-0.5">{availableCopies.toLocaleString()}</div>
-          <span className="text-[11px] text-emerald-700 mt-0.5 block font-medium">Ready to borrow now</span>
-        </div>
-
-        <div className="p-4">
-          <span className="text-[11px] font-semibold text-amber-700 uppercase tracking-wider block">Issued Copies</span>
-          <div className="text-2xl font-bold text-amber-900 mt-0.5">{activeLoans.length.toLocaleString()}</div>
-          <span className="text-[11px] text-amber-700 mt-0.5 block">Copies currently out</span>
-        </div>
-
-        <div className="p-4">
-          <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider block">Categories</span>
-          <div className="text-2xl font-bold text-zinc-900 mt-0.5">{dynamicCategories.filter(c => c !== 'All').length}</div>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">Subject departments</span>
-        </div>
-      </div>
-
       {/* Inventory tabs */}
       <div className="flex items-center gap-6 border-b border-zinc-200">
         <button
@@ -337,23 +306,6 @@ export default function AllBooksView({
             activeTab === 'available' ? 'bg-emerald-100 text-emerald-800' : 'bg-zinc-100 text-zinc-600'
           }`}>
             {availableCopies.toLocaleString()}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleTabChange('total')}
-          className={`pb-3 text-sm font-semibold transition-colors flex items-center gap-2 border-b-2 cursor-pointer ${
-            activeTab === 'total'
-              ? 'border-blue-600 text-blue-700 font-bold'
-              : 'border-transparent text-zinc-500 hover:text-zinc-900'
-          }`}
-        >
-          <span>Total Books</span>
-          <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-            activeTab === 'total' ? 'bg-blue-100 text-blue-800' : 'bg-zinc-100 text-zinc-600'
-          }`}>
-            {books.length.toLocaleString()} ({totalCopies.toLocaleString()} Copies)
           </span>
         </button>
 
@@ -392,7 +344,24 @@ export default function AllBooksView({
             />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            {/* Category Dropdown Filter */}
+            <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+              <span className="hidden sm:inline">Category:</span>
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                className="px-2.5 py-1.5 border border-zinc-200 rounded-lg text-xs font-semibold text-zinc-800 bg-white focus:outline-none focus:border-blue-600 cursor-pointer max-w-[220px]"
+                title="Filter by category"
+              >
+                {dynamicCategories.map(cat => (
+                  <option key={cat} value={cat}>
+                    {cat === 'All' ? 'All Categories' : cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Dynamic Page Size Selector in Toolbar */}
             <div className="flex items-center gap-1.5 text-xs text-zinc-500">
               <span className="hidden sm:inline">Per page:</span>
@@ -439,22 +408,6 @@ export default function AllBooksView({
           </div>
         </div>
 
-        {/* Minimal Categories Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-          {dynamicCategories.map(cat => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                selectedCategory === cat
-                  ? 'bg-blue-600 text-white font-bold'
-                  : 'text-zinc-700 hover:bg-blue-50 hover:text-blue-700'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Main Data View According to Active Tab */}
@@ -479,15 +432,19 @@ export default function AllBooksView({
                 <tr className="border-b border-zinc-200 bg-zinc-50/50 text-zinc-500 text-[11px] font-semibold uppercase tracking-wider">
                   <th className="py-3 px-3">Book Title & Author</th>
                   <th className="py-3 px-3">Book Number</th>
-                  <th className="py-3 px-3">Serial / Barcode</th>
                   <th className="py-3 px-3">Category</th>
                   <th className="py-3 px-3">Shelf & Rack</th>
-                  <th className="py-3 px-3 text-center">Status</th>
-                  <th className="py-3 px-3 text-right">Actions</th>
+                  <th className="py-3 px-3 text-center">Available / Total Copies</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
-                {paginatedAvailableCopies.map((cp, idx) => (
+                {paginatedAvailableCopies.map((cp, idx) => {
+                  const copiesCount = cp.book?.total !== undefined ? Number(cp.book.total) : (Number(cp.book?.total_copies) || 1);
+                  const availCount = cp.book?.available !== undefined && cp.book?.available !== null ? Number(cp.book.available) : copiesCount;
+                  const isAvailable = availCount > 0;
+                  const percent = copiesCount > 0 ? Math.round((availCount / copiesCount) * 100) : 0;
+
+                  return (
                   <tr key={`${cp.id || idx}`} className="hover:bg-zinc-50/70 transition-colors">
                     <td className="py-3 px-3">
                       <div className="font-semibold text-zinc-900">{cp.title}</div>
@@ -510,11 +467,6 @@ export default function AllBooksView({
                       </span>
                     </td>
 
-                    <td className="py-3 px-3 font-mono">
-                      <div className="font-medium text-zinc-800 text-[11px]">{cp.serial_no || '—'}</div>
-                      {cp.barcode && <div className="text-[10px] text-zinc-400">{cp.barcode}</div>}
-                    </td>
-
                     <td className="py-3 px-3 text-zinc-600">
                       <span className="px-2 py-0.5 rounded text-[11px] bg-zinc-100 text-zinc-700 font-medium border border-zinc-200">
                         {cp.category}
@@ -529,22 +481,20 @@ export default function AllBooksView({
                     </td>
 
                     <td className="py-3 px-3 text-center">
-                      <span className="px-2.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        Available on Shelf
+                      <span className={`px-2.5 py-0.5 rounded text-[11px] font-semibold border ${
+                        isAvailable
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-rose-50 text-rose-700 border-rose-200'
+                      }`}>
+                        Available: {availCount} / Total: {copiesCount}
+                      </span>
+                      <span className="text-[10px] text-zinc-400 block mt-0.5">
+                        {isAvailable ? `${percent}% on shelf` : 'All issued'}
                       </span>
                     </td>
-
-                    <td className="py-3 px-3 text-right">
-                      <button
-                        onClick={() => onSelectIssue({ ...cp.book, accession: cp.accession, selectedCopy: cp })}
-                        className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-medium transition-colors inline-flex items-center gap-1 shadow-xs"
-                      >
-                        <ArrowLeftRight className="w-3 h-3" />
-                        <span>Issue</span>
-                      </button>
-                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

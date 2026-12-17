@@ -12,6 +12,7 @@ export default function BookCreationView({
   books = [],
   currentUser = null,
   libraries = [],
+  initialTab = 'catalog',
   onAddBook, 
   onBulkAddBooks,
   onNavigate, 
@@ -25,7 +26,11 @@ export default function BookCreationView({
       setSelectedLibraryId(currentUser.library_id);
     }
   }, [currentUser?.library_id, isSuperadmin]);
-  const [activeTab, setActiveTab] = useState('catalog'); // 'catalog' | 'excel' | 'categories'
+  const [activeTab, setActiveTab] = useState(initialTab || 'catalog'); // 'catalog' | 'excel' | 'categories'
+
+  useEffect(() => {
+    setActiveTab(initialTab || 'catalog');
+  }, [initialTab]);
 
   // Modals state
   const [isCreateBookModalOpen, setIsCreateBookModalOpen] = useState(false);
@@ -689,127 +694,106 @@ export default function BookCreationView({
   const totalCopiesCount = books.reduce((sum, b) => sum + (b.total || 0), 0);
   const totalAvailableCount = books.reduce((sum, b) => sum + (b.available || 0), 0);
 
+  const isCategoryPage = initialTab === 'categories';
+
   return (
     <div className="w-full space-y-6">
       {/* Main Heading Only & Action Buttons (Popup Triggers) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-zinc-200">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-            Create Book
+            {isCategoryPage ? 'Book Category' : 'Create Book'}
           </h1>
           <p className="text-xs text-zinc-500 mt-1">
-            Accession book holdings with sequential copy serial numbers and manage dynamic categories
+            {isCategoryPage
+              ? 'Manage dynamic book categories and sequential serial prefixes'
+              : 'Accession book holdings with sequential copy serial numbers'}
           </p>
         </div>
 
-        {/* Primary Action Buttons */}
+        {/* Primary Action Button */}
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-          <button
-            onClick={() => setActiveTab('excel')}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-xs ${
-              activeTab === 'excel'
-                ? 'bg-blue-700 text-white font-bold'
-                : 'bg-blue-600 hover:bg-blue-700 text-white'
-            }`}
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Upload Excel</span>
-          </button>
-
-          <button
-            onClick={() => setIsCreateBookModalOpen(true)}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Create Book</span>
-          </button>
-
-          <button
-            onClick={() => setIsCategoryModalOpen(true)}
-            className="px-3.5 py-2 border border-zinc-200 hover:bg-zinc-50 text-zinc-800 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5"
-          >
-            <FolderPlus className="w-3.5 h-3.5 text-zinc-500" />
-            <span>Add Category</span>
-          </button>
-
-          <button
-            onClick={() => onNavigate('all_books')}
-            className="px-3.5 py-2 border border-zinc-200 hover:bg-zinc-50 text-xs font-medium text-zinc-600 rounded-lg transition-colors flex items-center gap-1.5"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-zinc-400" />
-            <span>All Books</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Full-Width Metric Strip */}
-      <div className="border-t border-b border-zinc-200 grid grid-cols-2 lg:grid-cols-4 py-2 divide-y sm:divide-y-0 sm:divide-x divide-zinc-200">
-        <div className="p-4">
-          <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Total Titles</span>
-          <div className="text-2xl font-bold text-zinc-900 mt-0.5">{books.length}</div>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">Catalogued volumes</span>
-        </div>
-
-        <div className="p-4">
-          <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Physical Copies</span>
-          <div className="text-2xl font-bold text-zinc-900 mt-0.5">{totalCopiesCount}</div>
-          <span className="text-[11px] text-blue-600 mt-0.5 block font-medium">{totalAvailableCount} copies on shelf</span>
-        </div>
-
-        <div className="p-4">
-          <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Dynamic Categories</span>
-          <div className="text-2xl font-bold text-zinc-900 mt-0.5">{categories.length}</div>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">Configured dynamically</span>
-        </div>
-
-        <div className="p-4">
-          <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Serial Allocation</span>
-          <div className="text-xs font-mono font-bold text-zinc-800 mt-1">SN-[CODE]-[ID]-XX</div>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">Sequential barcode per copy</span>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex items-center gap-6 border-b border-zinc-200 text-xs font-medium overflow-x-auto">
-        <button
-          onClick={() => setActiveTab('catalog')}
-          className={`pb-3 transition-colors shrink-0 ${
-            activeTab === 'catalog'
-              ? 'text-blue-700 font-bold border-b-2 border-blue-600'
-              : 'text-zinc-500 hover:text-zinc-900'
-          }`}
-        >
-          Book Accession Register ({books.length})
-        </button>
-
-        <button
-          onClick={() => setActiveTab('excel')}
-          className={`pb-3 transition-colors shrink-0 flex items-center gap-1.5 ${
-            activeTab === 'excel'
-              ? 'text-blue-700 font-bold border-b-2 border-blue-600'
-              : 'text-zinc-500 hover:text-zinc-900'
-          }`}
-        >
-          <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
-          <span>Excel Upload & Parser</span>
-          {parsedBooks.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-100 text-blue-800 font-bold">
-              {parsedBooks.length}
-            </span>
+          {isCategoryPage ? (
+            <button
+              onClick={() => setIsCategoryModalOpen(true)}
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              <span>Add Category</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => setIsCreateBookModalOpen(true)}
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create Book</span>
+            </button>
           )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab('categories')}
-          className={`pb-3 transition-colors shrink-0 ${
-            activeTab === 'categories'
-              ? 'text-blue-700 font-bold border-b-2 border-blue-600'
-              : 'text-zinc-500 hover:text-zinc-900'
-          }`}
-        >
-          Dynamic Categories ({categories.length})
-        </button>
+        </div>
       </div>
+
+      {!isCategoryPage && (
+        <>
+          {/* Full-Width Metric Strip */}
+          <div className="border-t border-b border-zinc-200 grid grid-cols-2 lg:grid-cols-4 py-2 divide-y sm:divide-y-0 sm:divide-x divide-zinc-200">
+            <div className="p-4">
+              <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Total Titles</span>
+              <div className="text-2xl font-bold text-zinc-900 mt-0.5">{books.length}</div>
+              <span className="text-[11px] text-zinc-400 mt-0.5 block">Catalogued volumes</span>
+            </div>
+
+            <div className="p-4">
+              <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Physical Copies</span>
+              <div className="text-2xl font-bold text-zinc-900 mt-0.5">{totalCopiesCount}</div>
+              <span className="text-[11px] text-blue-600 mt-0.5 block font-medium">{totalAvailableCount} copies on shelf</span>
+            </div>
+
+            <div className="p-4">
+              <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Dynamic Categories</span>
+              <div className="text-2xl font-bold text-zinc-900 mt-0.5">{categories.length}</div>
+              <span className="text-[11px] text-zinc-400 mt-0.5 block">Configured dynamically</span>
+            </div>
+
+            <div className="p-4">
+              <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider block">Serial Allocation</span>
+              <div className="text-xs font-mono font-bold text-zinc-800 mt-1">SN-[CODE]-[ID]-XX</div>
+              <span className="text-[11px] text-zinc-400 mt-0.5 block">Sequential barcode per copy</span>
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="flex items-center gap-6 border-b border-zinc-200 text-xs font-medium overflow-x-auto">
+            <button
+              onClick={() => setActiveTab('catalog')}
+              className={`pb-3 transition-colors shrink-0 ${
+                activeTab === 'catalog'
+                  ? 'text-blue-700 font-bold border-b-2 border-blue-600'
+                  : 'text-zinc-500 hover:text-zinc-900'
+              }`}
+            >
+              Book Catalog ({books.length})
+            </button>
+
+            <button
+              onClick={() => setActiveTab('excel')}
+              className={`pb-3 transition-colors shrink-0 flex items-center gap-1.5 ${
+                activeTab === 'excel'
+                  ? 'text-blue-700 font-bold border-b-2 border-blue-600'
+                  : 'text-zinc-500 hover:text-zinc-900'
+              }`}
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
+              <span>Excel Upload & Parser</span>
+              {parsedBooks.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-100 text-blue-800 font-bold">
+                  {parsedBooks.length}
+                </span>
+              )}
+            </button>
+          </div>
+        </>
+      )}
 
       {/* ============================================================ */}
       {/* TAB 1: ACCESSION REGISTER TABLE WITH COPIES & SERIAL NUMBERS */}
@@ -1068,17 +1052,6 @@ export default function BookCreationView({
       {/* ============================================================ */}
       {activeTab === 'categories' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span>Dynamic categories replace rigid presets. Every category assigns an automatic accession prefix code to its copies.</span>
-            <button
-              onClick={() => setIsCategoryModalOpen(true)}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium flex items-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Category</span>
-            </button>
-          </div>
-
           {categories.length === 0 ? (
             <div className="py-16 text-center text-xs text-zinc-400 border border-dashed border-zinc-200 rounded-lg space-y-2">
               <div>No dynamic categories created yet.</div>

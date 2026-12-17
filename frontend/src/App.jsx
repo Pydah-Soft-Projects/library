@@ -744,6 +744,7 @@ export default function App() {
     if (!isSuperadmin && effectivePermissions.length > 0) {
       const baseTab = currentTab === 'admin_dashboard' || currentTab === 'student_dashboard' ? 'dashboard'
         : currentTab === 'admin_books' || currentTab === 'admin_in_library' || currentTab === 'student_catalog' ? 'all_books'
+        : currentTab === 'book_categories' ? 'book_creation'
         : currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines' ? 'book_issues_returns'
         : currentTab === 'admin_students' || currentTab === 'admin_permissions' || currentTab === 'admin_logs' || currentTab === 'student_profile' ? 'user_management'
         : currentTab;
@@ -1709,12 +1710,13 @@ export default function App() {
             />
           )}
 
-          {/* 2. Create Book */}
-          {hasPagePrivilege('book_creation') && currentTab === 'book_creation' && (
+          {/* 2. Create Book / Book Category */}
+          {hasPagePrivilege('book_creation') && (currentTab === 'book_creation' || currentTab === 'book_categories') && (
             <BookCreationView
               books={books}
               currentUser={currentUser}
               libraries={libraries}
+              initialTab={currentTab === 'book_categories' ? 'categories' : 'catalog'}
               onAddBook={handleAddBook}
               onBulkAddBooks={handleBulkAddBooks}
               onNavigate={setCurrentTab}

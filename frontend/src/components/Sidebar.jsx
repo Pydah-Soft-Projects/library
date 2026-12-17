@@ -9,6 +9,8 @@ import {
   Building2,
   ChevronLeft, 
   ChevronRight, 
+  ChevronDown,
+  Tag,
   LogOut 
 } from 'lucide-react';
 
@@ -27,6 +29,7 @@ export default function Sidebar({
   onToast 
 }) {
   const [internalRoles, setInternalRoles] = useState([]);
+  const [openDropdowns, setOpenDropdowns] = useState({ books_menu: true });
 
   useEffect(() => {
     if (propRoles && propRoles.length > 0) {
@@ -58,15 +61,27 @@ export default function Sidebar({
     {
       category: 'MANAGEMENT',
       items: [
-        { 
-          id: 'all_books', 
-          label: 'All Books', 
-          icon: BookOpen
-        },
-        { 
-          id: 'book_creation', 
-          label: 'Create Book', 
-          icon: PlusCircle 
+        {
+          id: 'books_menu',
+          label: 'Books',
+          icon: BookOpen,
+          children: [
+            {
+              id: 'book_creation',
+              label: 'Book Creation',
+              icon: PlusCircle
+            },
+            {
+              id: 'all_books',
+              label: 'All Books',
+              icon: BookOpen
+            },
+            {
+              id: 'book_categories',
+              label: 'Book Category',
+              icon: Tag
+            }
+          ]
         }
       ]
     },
@@ -138,10 +153,26 @@ export default function Sidebar({
         : (activeRoleObj?.page_privileges || ['dashboard', 'all_books']));
 
   // Filter sections by role page privileges
+  const isItemAllowed = (itemId) => {
+    if (isSuperadmin) return true;
+    if (itemId === 'book_categories') {
+      return effectivePermissions.includes('book_categories') || effectivePermissions.includes('book_creation');
+    }
+    return effectivePermissions.includes(itemId);
+  };
+
   const allowedSections = navSections
     .map(section => ({
       ...section,
-      items: section.items.filter(item => isSuperadmin || effectivePermissions.includes(item.id))
+      items: section.items
+        .map(item => {
+          if (Array.isArray(item.children)) {
+            const allowedChildren = item.children.filter(child => isItemAllowed(child.id));
+            return allowedChildren.length > 0 ? { ...item, children: allowedChildren } : null;
+          }
+          return isItemAllowed(item.id) ? item : null;
+        })
+        .filter(Boolean)
     }))
     .filter(section => section.items.length > 0);
 
@@ -259,6 +290,106 @@ export default function Sidebar({
               {/* Navigation Items */}
               {section.items.map(item => {
                 const Icon = item.icon;
+
+                if (Array.isArray(item.children) && item.children.length > 0) {
+                  const hasActiveChild = item.children.some(child => isTabActive(child.id));
+                  const isOpen = openDropdowns[item.id] ?? hasActiveChild;
+
+                  return (
+                    <div key={item.id} className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isCollapsed) {
+                            setIsCollapsed(false);
+                            setOpenDropdowns(prev => ({ ...prev, [item.id]: true }));
+                          } else {
+                            setOpenDropdowns(prev => ({ ...prev, [item.id]: !isOpen }));
+                          }
+                        }}
+                        title={isCollapsed ? item.label : undefined}
+                        className={`w-full group relative flex items-center rounded-xl text-[13px] transition-all duration-150 cursor-pointer ${
+                          isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3.5 py-2.5'
+                        } ${
+                          hasActiveChild ? 'font-semibold' : 'font-medium hover:opacity-80'
+                        }`}
+                        style={
+                          hasActiveChild
+                            ? { backgroundColor: 'rgba(255, 255, 255, 0.08)', color: 'var(--sidebar-text)' }
+                            : { color: 'var(--sidebar-text)' }
+                        }
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <Icon
+                            strokeWidth={2}
+                            className={`shrink-0 transition-opacity ${isCollapsed ? 'w-5 h-5' : 'w-[18px] h-[18px]'}`}
+                            style={{ color: 'var(--sidebar-text)' }}
+                          />
+                          {!isCollapsed && (
+                            <span
+                              className="truncate leading-none text-[13px] tracking-normal"
+                              style={{ color: 'var(--sidebar-text)' }}
+                            >
+                              {item.label}
+                            </span>
+                          )}
+                        </div>
+
+                        {!isCollapsed && (
+                          <ChevronDown
+                            className={`w-4 h-4 shrink-0 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+                            style={{ color: 'var(--sidebar-muted)' }}
+                          />
+                        )}
+
+                        {isCollapsed && (
+                          <div
+                            className="absolute left-full ml-3 px-2.5 py-1.5 rounded-lg text-[12px] font-medium whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50 shadow-xl border"
+                            style={{
+                              backgroundColor: 'var(--sidebar)',
+                              borderColor: 'var(--border)',
+                              color: 'var(--sidebar-text)'
+                            }}
+                          >
+                            {item.label}
+                          </div>
+                        )}
+                      </button>
+
+                      {!isCollapsed && isOpen && (
+                        <div className="pl-4 space-y-1">
+                          {item.children.map(child => {
+                            const ChildIcon = child.icon;
+                            const childActive = isTabActive(child.id);
+                            return (
+                              <button
+                                key={child.id}
+                                type="button"
+                                onClick={() => setCurrentTab(child.id)}
+                                className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[12.5px] transition-all duration-150 cursor-pointer ${
+                                  childActive ? 'font-semibold shadow-xs' : 'font-medium hover:opacity-80'
+                                }`}
+                                style={
+                                  childActive
+                                    ? { backgroundColor: 'var(--primary)', color: 'var(--sidebar-text)' }
+                                    : { color: 'var(--sidebar-text)' }
+                                }
+                              >
+                                <ChildIcon
+                                  strokeWidth={2}
+                                  className="w-4 h-4 shrink-0"
+                                  style={{ color: 'var(--sidebar-text)' }}
+                                />
+                                <span className="truncate leading-none">{child.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
                 const active = isTabActive(item.id);
 
                 return (
