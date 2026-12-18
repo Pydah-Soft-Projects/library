@@ -206,9 +206,12 @@ async function getBookById(req, res) {
 }
 
 
-async function getLatestAccessionSerial() {
+async function getLatestAccessionSerial(libraryId = null) {
   try {
-    const books = await Book.find({}, 'accession barcode copies_detail').lean();
+    const filter = libraryId && mongoose.Types.ObjectId.isValid(libraryId)
+      ? { library_id: libraryId }
+      : { library_id: null };
+    const books = await Book.find(filter, 'accession barcode copies_detail').lean();
     let max = 0;
     books.forEach(b => {
       if (Array.isArray(b.copies_detail)) {
@@ -232,7 +235,8 @@ async function getLatestAccessionSerial() {
 
 async function getLatestSerialEndpoint(req, res) {
   try {
-    const latest = await getLatestAccessionSerial();
+    const libId = req.query?.library_id || req.user?.library_id || null;
+    const latest = await getLatestAccessionSerial(libId);
     res.json({ latest_serial: latest, next_serial: latest + 1 });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -269,6 +273,13 @@ async function createBook(req, res) {
     if (effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)) {
       resolvedLib = await Library.findById(effectiveLibId).lean();
     }
+    const targetLibObjectId = resolvedLib ? resolvedLib._id : null;
+
+    // Ensure legacy global accession_1 unique index is migrated to per-library unique
+    try {
+      await Book.collection.dropIndex('accession_1').catch(() => {});
+      await Book.syncIndexes().catch(() => {});
+    } catch {}
 
     const copies = Math.max(1, parseInt(total, 10) || 1);
     const catCode = (category_code || (category || 'GEN').slice(0, 3)).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'GEN';
@@ -278,7 +289,7 @@ async function createBook(req, res) {
     if (Array.isArray(copies_detail) && copies_detail.length > 0) {
       finalCopiesDetail = copies_detail;
     } else {
-      const latestSerial = await getLatestAccessionSerial();
+      const latestSerial = await getLatestAccessionSerial(targetLibObjectId);
       for (let i = 1; i <= copies; i++) {
         const serialStr = String(latestSerial + i);
         finalCopiesDetail.push({
@@ -353,10 +364,24 @@ async function bulkCreateBooks(req, res) {
     if (effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)) {
       resolvedLib = await Library.findById(effectiveLibId).lean();
     }
+    const targetLibObjectId = resolvedLib ? resolvedLib._id : null;
 
-    const createdBooks = [];
+    // Ensure any legacy global unique index on accession alone is dropped
+    try {
+      const existingIndexes = await Book.collection.indexes();
+      for (const idx of existingIndexes) {
+        if (idx.unique && idx.key && idx.key.accession === 1 && Object.keys(idx.key).length === 1) {
+          await Book.collection.dropIndex(idx.name).catch(() => {});
+        }
+      }
+      await Book.syncIndexes().catch(() => {});
+    } catch {}
+
+    const bulkOps = [];
+    const importedAccessions = [];
+    const seenBatchAccessions = new Set();
     const errors = [];
-    let currentLatestSerial = await getLatestAccessionSerial();
+    let currentLatestSerial = await getLatestAccessionSerial(targetLibObjectId);
 
     for (let index = 0; index < books.length; index++) {
       const item = books[index];
@@ -404,54 +429,92 @@ async function bulkCreateBooks(req, res) {
 
       const firstAcc = finalCopiesDetail[0]?.accession || String(currentLatestSerial);
       const lastAcc = finalCopiesDetail[finalCopiesDetail.length - 1]?.accession || firstAcc;
-      const baseAcc = item.accession || (finalCopiesDetail.length > 1 ? `${firstAcc} - ${lastAcc}` : firstAcc);
-      const baseBarcode = item.barcode || firstAcc;
+      let baseAcc = String(item.accession || (finalCopiesDetail.length > 1 ? `${firstAcc} - ${lastAcc}` : firstAcc)).trim();
+      if (!baseAcc || seenBatchAccessions.has(baseAcc)) {
+        do {
+          currentLatestSerial += 1;
+          baseAcc = String(currentLatestSerial);
+        } while (seenBatchAccessions.has(baseAcc));
+      }
+      seenBatchAccessions.add(baseAcc);
+      const baseBarcode = String(item.barcode || firstAcc).trim();
 
+      const bookDoc = {
+        title,
+        author,
+        isbn: (item.isbn || item['ClassificationNumber'] || '').trim(),
+        title_id: String(item.title_id || item.titleId || '').trim(),
+        category,
+        category_code: catCode,
+        accession: baseAcc,
+        barcode: baseBarcode,
+        shelf: (item.shelf || item.almWsId || item['Alm WS.ID'] || item['Place Of Publication'] || 'Central Stack').trim() || 'Central Stack',
+        total: finalCopiesDetail.length,
+        available: item.available !== undefined ? parseInt(item.available, 10) : finalCopiesDetail.length,
+        publisher: (item.publisher || item.publisherName || item['publisher Name'] || 'BPB Publication').trim() || 'BPB Publication',
+        edition: (item.edition || item.year || item['Year Of Publication'] || 'Standard Edition').trim() || 'Standard Edition',
+        library_id: targetLibObjectId,
+        library_name: resolvedLib ? resolvedLib.name : '',
+        library_code: resolvedLib ? resolvedLib.code : '',
+        copies_detail: finalCopiesDetail
+      };
+
+      importedAccessions.push(baseAcc);
+      bulkOps.push({
+        updateOne: {
+          filter: { accession: baseAcc, library_id: targetLibObjectId },
+          update: { $set: bookDoc },
+          upsert: true
+        }
+      });
+    }
+
+    // Execute in fast batches of 500
+    const BATCH_SIZE = 500;
+    for (let i = 0; i < bulkOps.length; i += BATCH_SIZE) {
+      const chunk = bulkOps.slice(i, i + BATCH_SIZE);
       try {
-        const newBook = await Book.create({
-          title,
-          author,
-          isbn: (item.isbn || item['ClassificationNumber'] || '').trim(),
-          title_id: String(item.title_id || item.titleId || '').trim(),
-          category,
-          category_code: catCode,
-          accession: baseAcc,
-          barcode: baseBarcode,
-          shelf: (item.shelf || item.almWsId || item['Alm WS.ID'] || item['Place Of Publication'] || 'Central Stack').trim() || 'Central Stack',
-          total: finalCopiesDetail.length,
-          available: item.available !== undefined ? parseInt(item.available, 10) : finalCopiesDetail.length,
-          publisher: (item.publisher || item.publisherName || item['publisher Name'] || 'BPB Publication').trim() || 'BPB Publication',
-          edition: (item.edition || item.year || item['Year Of Publication'] || 'Standard Edition').trim() || 'Standard Edition',
-          library_id: resolvedLib ? resolvedLib._id : null,
-          library_name: resolvedLib ? resolvedLib.name : '',
-          library_code: resolvedLib ? resolvedLib.code : '',
-          copies_detail: finalCopiesDetail
-        });
-
-        createdBooks.push({
-          id: newBook._id.toString(),
-          _id: newBook._id.toString(),
-          title: newBook.title,
-          title_id: newBook.title_id,
-          titleId: newBook.title_id,
-          author: newBook.author,
-          isbn: newBook.isbn,
-          category: newBook.category,
-          category_code: newBook.category_code,
-          accession: newBook.accession,
-          barcode: newBook.barcode,
-          shelf: newBook.shelf,
-          total: newBook.total,
-          available: newBook.available,
-          publisher: newBook.publisher,
-          edition: newBook.edition,
-          copies_detail: newBook.copies_detail
-        });
+        await Book.bulkWrite(chunk, { ordered: false });
       } catch (err) {
-        console.error('Error bulk saving book:', err);
-        errors.push({ title, error: err.message });
+        console.error('Error in bulkWrite batch:', err.message);
+        if (err.writeErrors && Array.isArray(err.writeErrors)) {
+          err.writeErrors.forEach(we => {
+            errors.push({ index: i + we.index, error: we.errmsg || we.message });
+          });
+        } else {
+          errors.push({ batch: i, error: err.message });
+        }
       }
     }
+
+    // Fetch saved documents from MongoDB so all IDs and library fields are exact
+    const uniqueAccessions = [...new Set(importedAccessions)];
+    const savedDocs = uniqueAccessions.length > 0
+      ? await Book.find({ library_id: targetLibObjectId, accession: { $in: uniqueAccessions } }).lean()
+      : [];
+
+    const createdBooks = savedDocs.map(b => ({
+      id: b._id.toString(),
+      _id: b._id.toString(),
+      title: b.title,
+      title_id: b.title_id || '',
+      titleId: b.title_id || '',
+      author: b.author,
+      isbn: b.isbn || '',
+      category: b.category || 'General',
+      category_code: b.category_code || 'GEN',
+      accession: b.accession,
+      barcode: b.barcode,
+      shelf: b.shelf,
+      total: b.total,
+      available: b.available,
+      publisher: b.publisher,
+      edition: b.edition,
+      library_id: b.library_id ? b.library_id.toString() : null,
+      library_name: b.library_name || '',
+      library_code: b.library_code || '',
+      copies_detail: b.copies_detail || []
+    }));
 
     logAudit({
       actor_id: req.user?.userId || 'STAFF',

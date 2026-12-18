@@ -1345,33 +1345,52 @@ export default function App() {
     addAuditLog(`CREATE BOOK: "${newBook.title}" [${newBook.accession}].`);
   };
 
-  // Bulk Add Books (Excel Upload) via MongoDB REST API
+  // Bulk Add Books (Excel Upload) via MongoDB REST API (chunked to avoid payload/timeout limits)
   const handleBulkAddBooks = async (booksArray, libraryIdOverride = null) => {
     const effectiveLibId = libraryIdOverride || (!isSuperadmin ? currentUser?.library_id : null) || null;
+    const CHUNK_SIZE = 500;
+    const allSavedBooks = [];
+    const allErrors = [];
+
     try {
-      const res = await fetch('/api/books/bulk', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
-        },
-        body: JSON.stringify({ books: booksArray, library_id: effectiveLibId })
-      });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.books)) {
-        setBooks(prev => [...data.books, ...prev]);
-        addToast(`Successfully imported ${data.books.length} books!`, 'success');
-        addAuditLog(`EXCEL BULK IMPORT: Uploaded ${data.books.length} books from spreadsheet.`);
-        return { success: true, count: data.books.length };
-      } else {
-        throw new Error(data.error || 'Bulk upload failed');
+      for (let i = 0; i < booksArray.length; i += CHUNK_SIZE) {
+        const chunk = booksArray.slice(i, i + CHUNK_SIZE);
+        const res = await fetch('/api/books/bulk', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
+          },
+          body: JSON.stringify({ books: chunk, library_id: effectiveLibId })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || `Bulk upload failed (HTTP ${res.status})`);
+        }
+        if (Array.isArray(data.books)) {
+          allSavedBooks.push(...data.books);
+        }
+        if (Array.isArray(data.errors) && data.errors.length > 0) {
+          allErrors.push(...data.errors);
+        }
       }
+
+      setBooks(prev => {
+        const importedIds = new Set(allSavedBooks.map(b => String(b.id || b._id || '')));
+        const remaining = prev.filter(b => !importedIds.has(String(b.id || b._id || '')));
+        return [...allSavedBooks, ...remaining];
+      });
+      await refreshBooksAndLoans().catch(() => {});
+      addToast(`Successfully imported ${allSavedBooks.length} books!`, 'success');
+      if (allErrors.length > 0) {
+        addToast(`${allErrors.length} rows had issues: ${allErrors[0]?.error || 'Check server logs'}`, 'danger');
+      }
+      addAuditLog(`EXCEL BULK IMPORT: Uploaded ${allSavedBooks.length} books from spreadsheet.`);
+      return { success: true, count: allSavedBooks.length };
     } catch (err) {
-      // Fallback local update if network error
-      setBooks(prev => [...booksArray, ...prev]);
-      addToast(`Imported ${booksArray.length} books to catalog.`, 'success');
-      addAuditLog(`EXCEL BULK IMPORT: Uploaded ${booksArray.length} books.`);
-      return { success: true, count: booksArray.length };
+      console.error('Bulk upload error:', err);
+      addToast(`Bulk upload failed: ${err.message}`, 'danger');
+      return { success: false, count: allSavedBooks.length, error: err.message };
     }
   };
 

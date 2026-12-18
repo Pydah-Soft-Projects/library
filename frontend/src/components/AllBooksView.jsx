@@ -5,7 +5,7 @@ import {
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
 } from 'lucide-react';
 
-const normalizeSearchText = value => String(value || '').trim().toLowerCase().replace(/^#\s*/, '').replace(/[\s\-_]/g, '');
+const normalizeSearchText = value => String(value || '').trim().toLowerCase().replace(/^#\s*/, '').replace(/[\s\-_.]/g, '');
 const searchMatchRank = (value, query) => {
   const normalizedValue = normalizeSearchText(value);
   const normalizedQuery = normalizeSearchText(query);
@@ -85,7 +85,15 @@ export default function AllBooksView({
 
   const matchesSelectedLibrary = (book) => {
     if (selectedLibrary === 'All') return true;
-    return getBookLibraryId(book) === selectedLibrary;
+    if (getBookLibraryId(book) === selectedLibrary) return true;
+    const selectedLibObj = libraryOptions.find(l => l.id === selectedLibrary);
+    if (selectedLibObj) {
+      const bCode = String(book?.library_code || '').trim().toUpperCase();
+      const bName = String(book?.library_name || '').trim().toLowerCase();
+      if (selectedLibObj.code && bCode && bCode === selectedLibObj.code.toUpperCase()) return true;
+      if (selectedLibObj.name && bName && bName === selectedLibObj.name.toLowerCase()) return true;
+    }
+    return false;
   };
 
   const libraryScopedBooks = useMemo(
@@ -204,7 +212,7 @@ export default function AllBooksView({
 
       for (let j = 0; j < copiesList.length; j++) {
         const cp = copiesList[j];
-        if (cp.status !== 'Available' && cp.status) continue;
+        if (cp.status && String(cp.status).trim().toLowerCase() !== 'available') continue;
 
         const item = {
           id: `${book.id || book._id}-cp-${cp.copy_number || j + 1}`,
@@ -216,24 +224,31 @@ export default function AllBooksView({
           titleId: book.titleId || book.title_id || '',
           shelf: book.shelf || 'Central Stack',
           category: book.category || 'General',
-          title: book.title,
-          author: book.author || 'Institutional Author'
+          title: book.title || '',
+          author: book.author || 'Institutional Author',
+          publisher: book.publisher || '',
+          isbn: book.isbn || ''
         };
 
         if (q) {
-          const itemTId = String(item.titleId).toLowerCase();
+          const normQuery = normalizeSearchText(q);
+          const searchableFields = [
+            item.title,
+            item.author,
+            item.publisher,
+            item.isbn,
+            item.titleId,
+            item.accession,
+            item.barcode,
+            item.serial_no,
+            item.shelf,
+            item.category
+          ];
           const matches =
-            item.title.toLowerCase().includes(q) ||
-            item.author.toLowerCase().includes(q) ||
-            itemTId.includes(q) ||
-            (cleanNum && itemTId && itemTId.replace(/[\s\-_]/g, '').includes(cleanNum)) ||
-            String(item.accession).toLowerCase().includes(q) ||
-            (cleanNum && String(item.accession).replace(/[\s\-_]/g, '').includes(cleanNum)) ||
-            String(item.barcode).toLowerCase().includes(q) ||
-            (cleanNum && String(item.barcode).replace(/[\s\-_]/g, '').includes(cleanNum)) ||
-            String(item.serial_no).toLowerCase().includes(q) ||
-            String(item.shelf).toLowerCase().includes(q) ||
-            String(item.category).toLowerCase().includes(q) ||
+            searchableFields.some(val =>
+              String(val || '').toLowerCase().includes(q) ||
+              (normQuery && normalizeSearchText(val).includes(normQuery))
+            ) ||
             String(item.copy_number) === q;
           if (!matches) continue;
         }

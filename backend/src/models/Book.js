@@ -34,7 +34,6 @@ const bookSchema = new mongoose.Schema(
     accession: { 
       type: String, 
       required: true, 
-      unique: true, 
       trim: true 
     },
     barcode: { 
@@ -96,6 +95,8 @@ const bookSchema = new mongoose.Schema(
     timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }
   }
 );
+
+bookSchema.index({ accession: 1, library_id: 1 }, { unique: true });
 
 bookSchema.set('toJSON', { virtuals: true });
 bookSchema.set('toObject', { virtuals: true });

@@ -47,6 +47,11 @@ if (mongoUri) {
         await Setting.create(settingsController.DEFAULT_SETTINGS);
         console.log('⚙️ Initialized default library lending policies in database');
       }
+      // Migrate Book accession index from global unique to per-library unique
+      try {
+        await Book.collection.dropIndex('accession_1').catch(() => {});
+        await Book.syncIndexes();
+      } catch {}
     })
     .catch(err => {
       console.error('❌ MongoDB Connection Error:', err.message);

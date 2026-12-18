@@ -140,17 +140,27 @@ export default function BookCreationView({
     return filteredParsedBooks.reduce((sum, b) => sum + (b.total || 1), 0);
   }, [filteredParsedBooks]);
 
+  // Books scoped strictly to the currently selected library (separate per library)
+  const libraryScopedBooks = useMemo(() => {
+    if (!selectedLibraryId) return books;
+    return books.filter(b => {
+      const bLibId = String(b?.library_id?._id || b?.library_id?.id || b?.library_id || '').trim();
+      return bLibId === String(selectedLibraryId);
+    });
+  }, [books, selectedLibraryId]);
+
   // Filtered & Paginated Catalog Books
   const filteredCatalogBooks = useMemo(() => {
-    if (!catalogSearch) return books;
+    const baseList = libraryScopedBooks;
+    if (!catalogSearch) return baseList;
     const q = catalogSearch.toLowerCase();
-    return books.filter(b => (
+    return baseList.filter(b => (
       (b.title && b.title.toLowerCase().includes(q)) ||
       (b.author && b.author.toLowerCase().includes(q)) ||
       (b.accession && String(b.accession).toLowerCase().includes(q)) ||
       (b.category && b.category.toLowerCase().includes(q))
     ));
-  }, [books, catalogSearch]);
+  }, [libraryScopedBooks, catalogSearch]);
 
   const catalogTotalPages = Math.max(1, Math.ceil(filteredCatalogBooks.length / catalogPageSize));
   const safeCatalogPage = Math.min(Math.max(1, catalogCurrentPage), catalogTotalPages);
@@ -185,11 +195,14 @@ export default function BookCreationView({
   const latestCatalogSerial = getHighestSerialNumber(books);
   const [startSerial, setStartSerial] = useState(latestCatalogSerial + 1);
 
-  // Automatically update startSerial when books catalog changes or modal opens
+  // Automatically update startSerial when selected library's catalog changes or modal opens
   useEffect(() => {
-    const latest = getHighestSerialNumber(books);
+    const serialBaseList = selectedLibraryId
+      ? libraryScopedBooks
+      : books.filter(b => !b.library_id);
+    const latest = getHighestSerialNumber(serialBaseList);
     setStartSerial(latest + 1);
-  }, [books, isCreateBookModalOpen]);
+  }, [books, libraryScopedBooks, selectedLibraryId, isCreateBookModalOpen]);
 
   // Selected Category Object (Defaults to General if not chosen)
   const currentCategoryObj = categories.find(c => c.name === selectedCategoryName) || { name: 'General', code: 'GEN' };
@@ -353,7 +366,10 @@ export default function BookCreationView({
         // Grouping Map to accumulate multiple entries of the same book into copies count
         const groupedBooksMap = new Map();
         let skippedRowsCount = 0;
-        let runningSerial = getHighestSerialNumber(books);
+        const serialBaseList = selectedLibraryId
+          ? libraryScopedBooks
+          : books.filter(b => !b.library_id);
+        let runningSerial = getHighestSerialNumber(serialBaseList);
 
         let lastSeenTitle = '';
         let lastSeenTitleId = '';
@@ -485,7 +501,7 @@ export default function BookCreationView({
 
           const bookGroup = groupedBooksMap.get(groupKey);
           const copyNumber = bookGroup.copies.length + 1;
-          const copyAccession = accVal || String(runningSerial + 1);
+          const copyAccession = accVal || String(++runningSerial);
 
           bookGroup.copies.push({
             copy_number: copyNumber,
@@ -609,6 +625,9 @@ export default function BookCreationView({
       const effectiveLibId = (!isSuperadmin ? currentUser?.library_id : selectedLibraryId) || null;
       if (onBulkAddBooks) {
         const res = await onBulkAddBooks(payload, effectiveLibId);
+        if (res && res.success === false) {
+          throw new Error(res.error || 'Bulk import failed');
+        }
         setImportCount(res?.count || payload.length);
       } else {
         const res = await fetch('/api/books/bulk', {
@@ -1170,6 +1189,33 @@ export default function BookCreationView({
                   Upload Another File
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Target Library / College Filter for Excel Upload & Parser */}
+          {libraries.length > 0 && (
+            <div className="p-4 bg-white border border-zinc-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <label className="block text-xs font-bold text-zinc-800">
+                  Target Library / College {isSuperadmin ? '(Optional)' : '*'}
+                </label>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Select which library/college these parsed Excel books belong to
+                </p>
+              </div>
+              <select
+                value={selectedLibraryId}
+                disabled={!isSuperadmin && Boolean(currentUser?.library_id)}
+                onChange={(e) => setSelectedLibraryId(e.target.value)}
+                className="sm:w-72 px-3 py-2 border border-zinc-200 rounded-xl text-xs font-medium text-zinc-900 bg-white focus:outline-none focus:border-blue-600 disabled:bg-zinc-100 disabled:text-zinc-600"
+              >
+                {isSuperadmin && <option value="">-- Global / Unassigned --</option>}
+                {libraries.map(lib => (
+                  <option key={lib.id} value={lib.id}>
+                    {lib.name} ({lib.code})
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
