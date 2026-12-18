@@ -19,8 +19,10 @@ const normalizePatronId = (value, patronType) => {
 
 const getPatronType = patron => {
   const type = String(patron?.patronType || patron?.patron_type || patron?.memberType || '').trim().toLowerCase();
-  if (type === 'faculty' || type === 'student') return type;
+  if (type === 'faculty') return 'faculty';
   const patronId = String(patron?.patronId || patron?.patron_id || patron?.emp_no || patron?.pin_no || '').trim();
+  if (/^\d{1,7}$/.test(patronId)) return 'faculty';
+  if (type === 'student') return 'student';
   return /^\d+$/.test(patronId) ? 'faculty' : 'student';
 };
 
@@ -111,6 +113,7 @@ export default function BookIssuesReturnsView({
   systemSettings = {},
   currentUser = null,
   libraries = [],
+  lockedMemberType = null,
   onBulkImportCirculations,
   onIssueBook,
   onReturnBook,
@@ -400,7 +403,7 @@ export default function BookIssuesReturnsView({
   };
 
   // ==================== SDMS / HRMS PATRON SEARCH FOR ISSUE DESK ====================
-  const [memberType, setMemberType] = useState('student');
+  const [memberType, setMemberType] = useState(() => lockedMemberType || 'student');
   const [patronSearchInput, setPatronSearchInput] = useState('');
   const [directoryResults, setDirectoryResults] = useState([]);
   const [isSearchingDirectory, setIsSearchingDirectory] = useState(false);
@@ -419,17 +422,20 @@ export default function BookIssuesReturnsView({
     issueSearchAbortRef.current?.abort();
   }, []);
 
-  // Borrowing Window: Defaults to Settings page "default_loan_days"
+  const staffDefaultLoanDays = 90;
+  const activeStandardLoanDays = memberType === 'faculty' ? staffDefaultLoanDays : defaultLoanDays;
+
+  // Borrowing Window: Separate loan periods for Students and Staff (Faculty: 3 months / 90 days)
   const [durationPreset, setDurationPreset] = useState(defaultLoanDays);
 
   useEffect(() => {
-    if (systemSettings?.default_loan_days) {
-      setDurationPreset(Number(systemSettings.default_loan_days));
-    }
-  }, [systemSettings?.default_loan_days]);
+    setDurationPreset(memberType === 'faculty' ? staffDefaultLoanDays : defaultLoanDays);
+  }, [memberType, defaultLoanDays]);
 
-  // Dynamic duration presets following Settings page
-  const durationPresets = Array.from(new Set([7, 14, 21, defaultLoanDays])).sort((a, b) => a - b);
+  // Dynamic duration presets based on borrower category (Student vs Staff)
+  const durationPresets = memberType === 'faculty'
+    ? Array.from(new Set([14, 30, 60, 90])).sort((a, b) => a - b)
+    : Array.from(new Set([7, 14, 21, defaultLoanDays])).sort((a, b) => a - b);
   const formatDateInput = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   const todayDate = formatDateInput(new Date());
 
@@ -471,7 +477,7 @@ export default function BookIssuesReturnsView({
       try {
         const isFaculty = memberType === 'faculty';
         const endpoint = isFaculty ? '/api/hrms/employees' : '/api/sdms/students';
-        const params = new URLSearchParams({ search: query, limit: '10' });
+        const params = new URLSearchParams({ search: query, limit: '20' });
         if (!isFaculty && effectiveLibraryId) {
           params.set('library_id', effectiveLibraryId);
         }
@@ -489,7 +495,7 @@ export default function BookIssuesReturnsView({
         if (controller.signal.aborted) return;
         const results = isFaculty ? data.employees : data.students;
         setDirectoryResults(Array.isArray(results) ? results : []);
-        setIsDropdownOpen(Array.isArray(results) && results.length > 0);
+        setIsDropdownOpen(true);
       } catch (err) {
         if (err.name === 'AbortError') return;
         console.error(`${memberType === 'faculty' ? 'HRMS' : 'SDMS'} patron search failed:`, err);
@@ -501,7 +507,7 @@ export default function BookIssuesReturnsView({
           setIsSearchingDirectory(false);
         }
       }
-    }, 250);
+    }, 120);
   };
 
   const handleSelectPatron = (patron) => {
@@ -624,11 +630,12 @@ export default function BookIssuesReturnsView({
   const [returnInput, setReturnInput] = useState('');
   const [isSearchingReturnSdms, setIsSearchingReturnSdms] = useState(false);
   const [returnSdmsResults, setReturnSdmsResults] = useState([]);
-  const [returnMemberType, setReturnMemberType] = useState('student');
+  const [returnMemberType, setReturnMemberType] = useState(() => lockedMemberType || 'student');
   const [returnSearchError, setReturnSearchError] = useState('');
   const [isReturnDropdownOpen, setIsReturnDropdownOpen] = useState(false);
   const [selectedReturnStudent, setSelectedReturnStudent] = useState(null);
   const [selectedLoanForReturn, setSelectedLoanForReturn] = useState(null);
+  const [customReturnDate, setCustomReturnDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [manualReturnBook, setManualReturnBook] = useState(null);
   const [manualReturnIssueDate, setManualReturnIssueDate] = useState('');
   const [manualReturnDueDate, setManualReturnDueDate] = useState('');
@@ -801,7 +808,7 @@ export default function BookIssuesReturnsView({
           setIsSearchingReturnSdms(false);
         }
       }
-    }, 250);
+    }, 120);
   };
 
   const handleSelectReturnStudent = (st) => {
@@ -875,11 +882,12 @@ export default function BookIssuesReturnsView({
       return;
     }
     if (onReturnBook) {
-      onReturnBook(loan.id || loan._id || loan.accession || loan.bookBarcode);
+      onReturnBook(loan.id || loan._id || loan.accession || loan.bookBarcode, customReturnDate);
     }
     returnSearchAbortRef.current?.abort();
     setSelectedLoanForReturn(null);
     setSelectedReturnStudent(null);
+    setCustomReturnDate(new Date().toISOString().split('T')[0]);
     setReturnInput('');
   };
 
@@ -951,14 +959,16 @@ export default function BookIssuesReturnsView({
     setSelectedLoanForReturn(null);
   };
 
-  const isReturnOverdue = selectedLoanForReturn?.status === 'Overdue';
-  // Follow Settings Guidelines: Compute fine dynamically with daily_fine_rate
   const overdueDays = (() => {
-    if (!selectedLoanForReturn || !isReturnOverdue) return 0;
-    const now = new Date();
-    const due = new Date(selectedLoanForReturn.dueDate || selectedLoanForReturn.due_date || now);
-    return Math.max(1, Math.ceil((now - due) / (1000 * 60 * 60 * 24)));
+    if (!selectedLoanForReturn) return 0;
+    const effectiveReturn = customReturnDate ? new Date(customReturnDate) : new Date();
+    effectiveReturn.setHours(0, 0, 0, 0);
+    const due = new Date(selectedLoanForReturn.dueDate || selectedLoanForReturn.due_date || effectiveReturn);
+    due.setHours(0, 0, 0, 0);
+    if (effectiveReturn <= due) return 0;
+    return Math.max(1, Math.ceil((effectiveReturn - due) / (1000 * 60 * 60 * 24)));
   })();
+  const isReturnOverdue = overdueDays > 0;
   const estimatedFine = isReturnOverdue ? overdueDays * dailyFineRate : 0.0;
 
   // ==================== BULK CIRCULATION UPLOAD STATE ====================
@@ -1487,6 +1497,7 @@ export default function BookIssuesReturnsView({
 
   // Filtered active loans for Return Desk list
   const filteredReturnLoans = activeLoans.filter(l => {
+    if (lockedMemberType && getPatronType(l) !== lockedMemberType) return false;
     // A selected directory patron must match by member ID; names are not unique.
     if (selectedReturnStudent) {
       const patronType = selectedReturnStudent.patronType || selectedReturnStudent.patron_type || returnMemberType;
@@ -1552,12 +1563,30 @@ export default function BookIssuesReturnsView({
   // ==================== BOTTOM CIRCULATIONS & HISTORY STATE ====================
   const [loanSearchTerm, setLoanSearchTerm] = useState('');
   const [loanStatusFilter, setLoanStatusFilter] = useState('active'); // 'active' | 'overdue' | 'history' | 'logs'
-  const [memberTypeFilter, setMemberTypeFilter] = useState('all'); // 'all' | 'faculty' | 'student'
+  const [memberTypeFilter, setMemberTypeFilter] = useState(() => lockedMemberType || 'all'); // 'all' | 'faculty' | 'student'
+
+  useEffect(() => {
+    if (lockedMemberType) {
+      setMemberType(lockedMemberType);
+      setReturnMemberType(lockedMemberType);
+      setMemberTypeFilter(lockedMemberType);
+      setSelectedPatron(null);
+      setPatronSearchInput('');
+      setDirectoryResults([]);
+      setSelectedReturnStudent(null);
+      setSelectedLoanForReturn(null);
+      setReturnInput('');
+      setReturnSdmsResults([]);
+    } else {
+      setMemberTypeFilter('all');
+    }
+  }, [lockedMemberType]);
   const [loanDateFrom, setLoanDateFrom] = useState('');
   const [loanDateTo, setLoanDateTo] = useState('');
+  const activeMemberTypeFilter = lockedMemberType || memberTypeFilter;
   const memberFilteredLoans = useMemo(
-    () => memberTypeFilter === 'all' ? loans : loans.filter(loan => getPatronType(loan) === memberTypeFilter),
-    [loans, memberTypeFilter]
+    () => activeMemberTypeFilter === 'all' ? loans : loans.filter(loan => getPatronType(loan) === activeMemberTypeFilter),
+    [loans, activeMemberTypeFilter]
   );
   const memberFilteredActiveLoans = useMemo(() => memberFilteredLoans.filter(isActiveLoan), [memberFilteredLoans]);
   const memberFilteredOverdueLoans = useMemo(
@@ -1621,7 +1650,7 @@ export default function BookIssuesReturnsView({
   })();
 
   const memberFilteredCirculationLogs = circulationLogs.filter(log =>
-    memberTypeFilter === 'all' || getPatronType(log) === memberTypeFilter
+    activeMemberTypeFilter === 'all' || getPatronType(log) === activeMemberTypeFilter
   );
 
   // Filtered circulation logs
@@ -1693,15 +1722,23 @@ export default function BookIssuesReturnsView({
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-              Book Issues & Returns
+              {lockedMemberType === 'student'
+                ? 'Student Book Issues & Returns'
+                : lockedMemberType === 'faculty'
+                ? 'Staff Book Issues & Returns'
+                : 'Book Issues & Returns'}
             </h1>
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
               <Database className="w-3 h-3 text-blue-600" />
-              Live Directories
+              {lockedMemberType === 'student' ? 'SDMS Students' : lockedMemberType === 'faculty' ? 'HRMS Staff' : 'Live Directories'}
             </span>
           </div>
           <p className="text-xs text-zinc-500 mt-1">
-            Search live SDMS students or HRMS faculty to issue or return library books
+            {lockedMemberType === 'student'
+              ? 'Search live SDMS students to issue or return library books'
+              : lockedMemberType === 'faculty'
+              ? 'Search live HRMS staff to issue or return library books'
+              : 'Search live SDMS students or HRMS faculty to issue or return library books'}
           </p>
         </div>
 
@@ -1711,7 +1748,6 @@ export default function BookIssuesReturnsView({
             type="button"
             onClick={() => {
               setActiveForm('issue');
-              if (!prefilledBook) setSelectedBookBarcode('');
             }}
             className="px-4 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 shadow-xs bg-blue-600 hover:bg-blue-700 text-white shadow-blue-500/20 cursor-pointer"
           >
@@ -1786,7 +1822,6 @@ export default function BookIssuesReturnsView({
                     type="button"
                     onClick={() => {
                       setActiveForm('issue');
-                      if (!prefilledBook) setSelectedBookBarcode('');
                     }}
                     className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
                       activeForm === 'issue'
@@ -1944,23 +1979,25 @@ export default function BookIssuesReturnsView({
                         </span>
                       </div>
 
-                      <div className="flex gap-2">
-                        {['student', 'faculty'].map(type => (
-                          <button
-                            key={type}
-                            type="button"
-                            onClick={() => handleMemberTypeChange(type)}
-                            aria-pressed={memberType === type}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                              memberType === type
-                                ? 'bg-blue-600 text-white border-blue-600'
-                                : 'border-blue-200 text-blue-900 hover:bg-blue-100/70 bg-blue-50/40'
-                            }`}
-                          >
-                            {type === 'student' ? 'Student' : 'Faculty'}
-                          </button>
-                        ))}
-                      </div>
+                      {!lockedMemberType && (
+                        <div className="flex gap-2">
+                          {['student', 'faculty'].map(type => (
+                            <button
+                              key={type}
+                              type="button"
+                              onClick={() => handleMemberTypeChange(type)}
+                              aria-pressed={memberType === type}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                                memberType === type
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'border-blue-200 text-blue-900 hover:bg-blue-100/70 bg-blue-50/40'
+                              }`}
+                            >
+                              {type === 'student' ? 'Student' : 'Faculty'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
 
                       {!selectedPatron ? (
                         <div className="relative">
@@ -2022,12 +2059,18 @@ export default function BookIssuesReturnsView({
 
                       {directorySearchError && <p className="text-xs text-rose-600">{directorySearchError}</p>}
 
-                      {isDropdownOpen && directoryResults.length > 0 && !selectedPatron && (
+                      {isDropdownOpen && !selectedPatron && (directoryResults.length > 0 || (!isSearchingDirectory && patronSearchInput.trim().length >= 2 && !directorySearchError)) && (
                         <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-blue-200 rounded-2xl shadow-md z-50 max-h-60 overflow-y-auto divide-y divide-blue-50 p-1.5">
-                          <div className="px-3 py-1.5 text-[10px] font-bold text-blue-700 uppercase tracking-wider flex items-center justify-between">
-                            <span>{memberType === 'faculty' ? 'HRMS Employees' : 'SDMS Students'}</span>
-                            <span className="text-slate-400 font-normal">{directoryResults.length} found</span>
-                          </div>
+                          {directoryResults.length === 0 ? (
+                            <div className="px-3 py-3 text-xs text-zinc-500 text-center">
+                              No matching {memberType === 'faculty' ? 'faculty' : 'student'} found{effectiveLibraryId && memberType === 'student' ? ' in this library\'s mapped college' : ''}.
+                            </div>
+                          ) : (
+                            <>
+                              <div className="px-3 py-1.5 text-[10px] font-bold text-blue-700 uppercase tracking-wider flex items-center justify-between">
+                                <span>{memberType === 'faculty' ? 'HRMS Employees' : 'SDMS Students'}</span>
+                                <span className="text-slate-400 font-normal">{directoryResults.length} found</span>
+                              </div>
                           {rankedDirectoryResults.map(patron => {
                             const patronId = memberType === 'faculty'
                               ? patron.emp_no
@@ -2056,6 +2099,8 @@ export default function BookIssuesReturnsView({
                             </div>
                             );
                           })}
+                            </>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2239,7 +2284,9 @@ export default function BookIssuesReturnsView({
                           Loan period
                         </label>
                         <span className="text-[11px] text-blue-600">
-                          Standard: {defaultLoanDays} days
+                          {memberType === 'faculty'
+                            ? 'Staff Standard: 90 days (3 Months)'
+                            : `Student Standard: ${defaultLoanDays} days`}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -2254,7 +2301,8 @@ export default function BookIssuesReturnsView({
                                 : 'border-blue-200 text-blue-900 hover:bg-blue-100/70 bg-blue-50/40'
                             }`}
                           >
-                            {days} days{days === defaultLoanDays ? ' · Standard' : ''}
+                            {days === 90 ? '90 days (3 Months)' : `${days} days`}
+                            {days === activeStandardLoanDays ? ' · Standard' : ''}
                           </button>
                         ))}
                         <button
@@ -2351,23 +2399,25 @@ export default function BookIssuesReturnsView({
                     </span>
                   </div>
 
-                  <div className="flex gap-2">
-                    {['student', 'faculty'].map(type => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => handleReturnMemberTypeChange(type)}
-                        aria-pressed={returnMemberType === type}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                          returnMemberType === type
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : 'border-blue-200 text-blue-900 hover:bg-blue-100/70 bg-blue-50/40'
-                        }`}
-                      >
-                        {type === 'student' ? 'Student' : 'Faculty'}
-                      </button>
-                    ))}
-                  </div>
+                  {!lockedMemberType && (
+                    <div className="flex gap-2">
+                      {['student', 'faculty'].map(type => (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => handleReturnMemberTypeChange(type)}
+                          aria-pressed={returnMemberType === type}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                            returnMemberType === type
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'border-blue-200 text-blue-900 hover:bg-blue-100/70 bg-blue-50/40'
+                          }`}
+                        >
+                          {type === 'student' ? 'Student' : 'Faculty'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="relative" ref={returnDropdownRef}>
                     <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-500" />
@@ -2588,7 +2638,7 @@ export default function BookIssuesReturnsView({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 pt-2 border-t border-blue-100 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-blue-100 text-xs items-center">
                         <div>
                           <span className="text-zinc-500">Issue Date:</span>
                           <strong className="text-zinc-800 ml-1.5 font-mono">{selectedLoanForReturn.issueDateFormatted || selectedLoanForReturn.issueDate || 'Standard'}</strong>
@@ -2598,6 +2648,15 @@ export default function BookIssuesReturnsView({
                           <strong className={`ml-1.5 font-mono ${isReturnOverdue ? 'text-rose-600 font-bold' : 'text-zinc-800'}`}>
                             {selectedLoanForReturn.dueDateFormatted || selectedLoanForReturn.dueDate}
                           </strong>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <label className="text-zinc-600 font-semibold whitespace-nowrap">Return Date:</label>
+                          <input
+                            type="date"
+                            value={customReturnDate}
+                            onChange={(e) => setCustomReturnDate(e.target.value)}
+                            className="px-2.5 py-1 border border-blue-200 rounded-lg text-xs font-mono text-zinc-900 bg-white focus:outline-none focus:border-blue-600"
+                          />
                         </div>
                       </div>
 
@@ -2736,7 +2795,7 @@ export default function BookIssuesReturnsView({
                                 <td className="py-3 px-3">
                                   <div className="font-bold text-zinc-900">{loan.patronName}</div>
                                   <span className="font-mono text-[11px] text-blue-700 font-bold">
-                                    PIN: {loan.patronId}
+                                    {getPatronType(loan) === 'faculty' ? 'Employee ID' : 'PIN'}: {loan.patronId}
                                   </span>
                                 </td>
                                 <td className="py-3 px-3 text-zinc-600 font-mono text-[11px]">
@@ -3197,28 +3256,30 @@ export default function BookIssuesReturnsView({
 
         {/* Search & Filter Toolbar: Active, Overdue, History, and Logs */}
         <div className="bg-white border border-zinc-200/90 rounded-2xl shadow-sm p-4 space-y-4">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <span className="text-xs font-medium text-zinc-500">Member type</span>
-            <div className="inline-flex items-center gap-1 border border-zinc-200 rounded-xl p-0.5 bg-zinc-50" role="group" aria-label="Filter by member type">
-              {[
-                { value: 'all', label: 'All' },
-                { value: 'faculty', label: 'Faculty' },
-                { value: 'student', label: 'Students' }
-              ].map(option => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={memberTypeFilter === option.value}
-                  onClick={() => setMemberTypeFilter(option.value)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    memberTypeFilter === option.value ? 'bg-blue-600 text-white shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
+          {!lockedMemberType && (
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <span className="text-xs font-medium text-zinc-500">Member type</span>
+              <div className="inline-flex items-center gap-1 border border-zinc-200 rounded-xl p-0.5 bg-zinc-50" role="group" aria-label="Filter by member type">
+                {[
+                  { value: 'all', label: 'All' },
+                  { value: 'faculty', label: 'Faculty' },
+                  { value: 'student', label: 'Students' }
+                ].map(option => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={memberTypeFilter === option.value}
+                    onClick={() => setMemberTypeFilter(option.value)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      memberTypeFilter === option.value ? 'bg-blue-600 text-white shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
@@ -3376,7 +3437,7 @@ export default function BookIssuesReturnsView({
                             <div className="font-bold text-zinc-900">{log.patronName}</div>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <span className="font-mono text-[11px] text-blue-700 font-bold">
-                                Roll No: {log.patronId}
+                                {getPatronType(log) === 'faculty' ? 'Employee ID' : 'Roll No'}: {log.patronId}
                               </span>
                             </div>
                           </td>
@@ -3440,7 +3501,7 @@ export default function BookIssuesReturnsView({
                             <div className="font-bold text-zinc-900">{loan.patronName}</div>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <span className="font-mono text-[11px] text-blue-700 font-bold">
-                                Roll No: {loan.patronId}
+                                {getPatronType(loan) === 'faculty' ? 'Employee ID' : 'Roll No'}: {loan.patronId}
                               </span>
                             </div>
                           </td>

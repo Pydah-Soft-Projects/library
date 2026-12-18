@@ -308,7 +308,7 @@ async function issueBook(req, res) {
 // 2. Return Book (Persisted dynamically in MongoDB)
 async function returnBook(req, res) {
   try {
-    const { barcode, borrow_id } = req.body || {};
+    const { barcode, borrow_id, return_date } = req.body || {};
 
     let loan = null;
     if (borrow_id && mongoose.Types.ObjectId.isValid(borrow_id)) {
@@ -337,22 +337,32 @@ async function returnBook(req, res) {
       return res.status(404).json({ error: 'No active checkout found for this book / barcode.' });
     }
 
-    const now = new Date();
+    let effectiveReturnDate = new Date();
+    if (return_date) {
+      const parsedRet = new Date(return_date);
+      if (!Number.isNaN(parsedRet.getTime())) {
+        effectiveReturnDate = parsedRet;
+      }
+    }
     const dueDate = new Date(loan.due_date);
-    loan.return_date = now;
+    loan.return_date = effectiveReturnDate;
     loan.status = 'Returned';
     await loan.save();
 
     let fineAmount = 0;
     let fineDoc = null;
 
-    // Check overdue and assess fine dynamically
-    if (now > dueDate) {
+    // Check overdue and assess fine dynamically against the effective return date
+    const returnDayStart = new Date(effectiveReturnDate);
+    returnDayStart.setHours(0, 0, 0, 0);
+    const dueDayStart = new Date(dueDate);
+    dueDayStart.setHours(0, 0, 0, 0);
+    if (returnDayStart > dueDayStart) {
       const settings = await Setting.findOne({ key: 'system_settings' }).lean();
       const dailyRate = settings?.daily_fine_rate || 5.0;
 
-      const overdueMs = now - dueDate;
-      const overdueDays = Math.ceil(overdueMs / (1000 * 60 * 60 * 24));
+      const overdueMs = returnDayStart - dueDayStart;
+      const overdueDays = Math.max(1, Math.ceil(overdueMs / (1000 * 60 * 60 * 24)));
       fineAmount = overdueDays * dailyRate;
 
       fineDoc = await Fine.create({
@@ -399,7 +409,7 @@ async function returnBook(req, res) {
       }
     });
 
-    const returnDateFormatted = now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    const returnDateFormatted = effectiveReturnDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
     res.json({
       message: `Book "${loan.book_title}" returned successfully.`,
@@ -415,8 +425,8 @@ async function returnBook(req, res) {
         patronId: loan.patron_id,
         patronName: loan.patron_name,
         status: 'Returned',
-        return_date: now.toISOString(),
-        returnDate: now.toISOString(),
+        return_date: effectiveReturnDate.toISOString(),
+        returnDate: effectiveReturnDate.toISOString(),
         returnDateFormatted: returnDateFormatted
       }
     });

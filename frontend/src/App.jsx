@@ -10,6 +10,8 @@ import DashboardView from './components/DashboardView';
 import BookCreationView from './components/BookCreationView';
 import AllBooksView from './components/AllBooksView';
 import BookIssuesReturnsView from './components/BookIssuesReturnsView';
+import StudentsDirectoryView from './components/StudentsDirectoryView';
+import ReportsView from './components/ReportsView';
 import UserManagementView from './components/UserManagementView';
 import LibraryCreationMappingView from './components/LibraryCreationMappingView';
 import SettingsView from './components/SettingsView';
@@ -97,7 +99,7 @@ export default function App() {
     return 'Superadmin';
   });
 
-  const VALID_TABS = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'library_management', 'settings'];
+  const VALID_TABS = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings'];
 
   const getCleanPath = (pathname) => {
     const segment = (pathname || '').replace(/^\/+/, '').split('/')[0].toLowerCase().trim();
@@ -735,10 +737,19 @@ export default function App() {
   );
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'library_management', 'settings']
-    : (Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
-        ? currentUser.permissions
-        : (matchedRole?.page_privileges || matchedRole?.permissions || ['dashboard', 'all_books']));
+    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings']
+    : (() => {
+        const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
+          ? [...currentUser.permissions]
+          : [...(matchedRole?.page_privileges || matchedRole?.permissions || ['dashboard', 'all_books'])];
+        if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
+          base.push('students');
+        }
+        if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
+          base.push('reports');
+        }
+        return base;
+      })();
 
   const hasPagePrivilege = (pageId) => isSuperadmin || effectivePermissions.includes(pageId);
 
@@ -748,7 +759,7 @@ export default function App() {
       const baseTab = currentTab === 'admin_dashboard' || currentTab === 'student_dashboard' ? 'dashboard'
         : currentTab === 'admin_books' || currentTab === 'admin_in_library' || currentTab === 'student_catalog' ? 'all_books'
         : currentTab === 'book_categories' ? 'book_creation'
-        : currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines' ? 'book_issues_returns'
+        : currentTab === 'student_issues_returns' || currentTab === 'staff_issues_returns' || currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines' ? 'book_issues_returns'
         : currentTab === 'admin_students' || currentTab === 'admin_permissions' || currentTab === 'admin_logs' || currentTab === 'student_profile' ? 'user_management'
         : currentTab;
 
@@ -1016,7 +1027,7 @@ export default function App() {
   };
 
   // Return Book (Circulation Desk) - Matches by Loan ID or Barcode
-  const handleReturnBook = async (barcodeOrId) => {
+  const handleReturnBook = async (barcodeOrId, customReturnDate = null) => {
     const cleanParam = String(barcodeOrId || '').trim().toLowerCase();
     const targetLoan = loans.find(l => 
       l.status !== 'Returned' && (
@@ -1048,7 +1059,11 @@ export default function App() {
           'Content-Type': 'application/json',
           ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
         },
-        body: JSON.stringify({ barcode: barcodeForApi, borrow_id: targetLoan._id || targetLoan.id })
+        body: JSON.stringify({
+          barcode: barcodeForApi,
+          borrow_id: targetLoan._id || targetLoan.id,
+          ...(customReturnDate ? { return_date: customReturnDate } : {})
+        })
       });
       const data = await res.json();
       if (data.fine) {
@@ -1080,7 +1095,9 @@ export default function App() {
       return s;
     }));
 
-    const now = apiReturnDate ? new Date(apiReturnDate) : new Date();
+    const now = apiReturnDate
+      ? new Date(apiReturnDate)
+      : (customReturnDate ? new Date(customReturnDate) : new Date());
     const retDateFormatted = now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
     setLoans(prev => {
@@ -1740,6 +1757,7 @@ export default function App() {
               libraries={libraries}
               initialTab={currentTab === 'book_categories' ? 'categories' : 'catalog'}
               onAddBook={handleAddBook}
+              onUpdateBook={handleUpdateBook}
               onBulkAddBooks={handleBulkAddBooks}
               onNavigate={setCurrentTab}
               onToast={addToast}
@@ -1765,8 +1783,8 @@ export default function App() {
             />
           )}
 
-          {/* 4. Book Issues & Returns */}
-          {hasPagePrivilege('book_issues_returns') && (currentTab === 'book_issues_returns' || currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines') && (
+          {/* 4. Book Issues & Returns (All / Students Only / Staff Only) */}
+          {hasPagePrivilege('book_issues_returns') && (currentTab === 'book_issues_returns' || currentTab === 'student_issues_returns' || currentTab === 'staff_issues_returns' || currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines') && (
             <BookIssuesReturnsView
               books={books}
               loans={loans}
@@ -1775,6 +1793,7 @@ export default function App() {
               systemSettings={systemSettings}
               currentUser={currentUser}
               libraries={libraries}
+              lockedMemberType={currentTab === 'student_issues_returns' ? 'student' : currentTab === 'staff_issues_returns' ? 'faculty' : null}
               onBulkImportCirculations={handleBulkImportCirculations}
               onIssueBook={handleIssueBook}
               onReturnBook={handleReturnBook}
@@ -1787,6 +1806,29 @@ export default function App() {
               onClearPrefilled={() => setPrefilledBookForIssue(null)}
               initialSection={currentTab === 'admin_checked_out' ? 'loans' : currentTab === 'admin_fines' ? 'return' : null}
               onToast={addToast}
+            />
+          )}
+
+          {/* 4b. Students Directory (College-Scoped) */}
+          {hasPagePrivilege('students') && currentTab === 'students' && (
+            <StudentsDirectoryView
+              currentUser={currentUser}
+              libraries={libraries}
+              loans={loans}
+              fines={fines}
+              authToken={authToken}
+              onToast={addToast}
+            />
+          )}
+
+          {/* 4c. Library Reports */}
+          {hasPagePrivilege('reports') && currentTab === 'reports' && (
+            <ReportsView
+              books={books}
+              loans={loans}
+              fines={fines}
+              libraries={libraries}
+              currentUser={currentUser}
             />
           )}
 
@@ -1825,7 +1867,7 @@ export default function App() {
           {!hasPagePrivilege(
             currentTab === 'admin_dashboard' || currentTab === 'student_dashboard' ? 'dashboard'
             : currentTab === 'admin_books' || currentTab === 'admin_in_library' || currentTab === 'student_catalog' ? 'all_books'
-            : currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines' ? 'book_issues_returns'
+            : currentTab === 'student_issues_returns' || currentTab === 'staff_issues_returns' || currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines' ? 'book_issues_returns'
             : currentTab === 'admin_students' || currentTab === 'admin_permissions' || currentTab === 'admin_logs' || currentTab === 'student_profile' ? 'user_management'
             : currentTab
           ) && (

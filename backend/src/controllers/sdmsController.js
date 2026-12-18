@@ -2,11 +2,22 @@ const mongoose = require('mongoose');
 const sdmsService = require('../services/sdmsService');
 const Library = require('../models/Library');
 
+const libraryCollegeCache = new Map();
+const LIBRARY_COLLEGE_CACHE_TTL_MS = 60 * 1000;
+
 async function resolveCollegeIdsForLibrary(libraryId) {
   if (!libraryId || !mongoose.Types.ObjectId.isValid(libraryId)) return [];
-  const lib = await Library.findById(libraryId).lean();
-  if (!lib || !Array.isArray(lib.mapped_colleges)) return [];
-  return lib.mapped_colleges.map(c => Number(c.id)).filter(n => !Number.isNaN(n));
+  const key = String(libraryId);
+  const cached = libraryCollegeCache.get(key);
+  if (cached && (Date.now() - cached.ts < LIBRARY_COLLEGE_CACHE_TTL_MS)) {
+    return cached.ids;
+  }
+  const lib = await Library.findById(libraryId).select('mapped_colleges').lean();
+  const ids = (!lib || !Array.isArray(lib.mapped_colleges))
+    ? []
+    : lib.mapped_colleges.map(c => Number(c.id)).filter(n => !Number.isNaN(n));
+  libraryCollegeCache.set(key, { ids, ts: Date.now() });
+  return ids;
 }
 
 async function getStudents(req, res) {
@@ -86,8 +97,42 @@ async function getStudentPhoto(req, res) {
   }
 }
 
+async function getStudentsDirectory(req, res) {
+  try {
+    const { search = '', page = 1, limit = 50, library_id, college = '', course = '', branch = '', year = '' } = req.query;
+    const effectiveLibId = library_id || req.user?.library_id || null;
+    const collegeIds = await resolveCollegeIdsForLibrary(effectiveLibId);
+    if (effectiveLibId && collegeIds.length === 0) {
+      return res.json({ total: 0, page: 1, limit: Number(limit) || 50, totalPages: 1, students: [] });
+    }
+    const result = await sdmsService.getStudentsDirectory({ search, page, limit, collegeIds, college, course, branch, year });
+    res.json(result);
+  } catch (err) {
+    console.error('SDMS getStudentsDirectory controller error:', err.message);
+    res.json({ total: 0, page: 1, limit: 50, totalPages: 1, students: [], error: err.message });
+  }
+}
+
+async function getStudentFilters(req, res) {
+  try {
+    const { library_id } = req.query;
+    const effectiveLibId = library_id || req.user?.library_id || null;
+    const collegeIds = await resolveCollegeIdsForLibrary(effectiveLibId);
+    if (effectiveLibId && collegeIds.length === 0) {
+      return res.json({ colleges: [], courses: [], branches: [], years: [] });
+    }
+    const filters = await sdmsService.getStudentFilterOptions(collegeIds);
+    res.json(filters);
+  } catch (err) {
+    console.error('SDMS getStudentFilters controller error:', err.message);
+    res.json({ colleges: [], courses: [], branches: [], years: [] });
+  }
+}
+
 module.exports = {
   getStudents,
+  getStudentsDirectory,
+  getStudentFilters,
   getStudentByPin,
   getStudentPhoto
 };

@@ -7,10 +7,12 @@ import {
   Users, 
   Settings, 
   Building2,
+  GraduationCap,
   ChevronLeft, 
   ChevronRight, 
   ChevronDown,
   Tag,
+  BarChart3,
   LogOut 
 } from 'lucide-react';
 
@@ -61,6 +63,11 @@ export default function Sidebar({
     {
       category: 'MANAGEMENT',
       items: [
+        { 
+          id: 'students', 
+          label: 'Students', 
+          icon: GraduationCap
+        },
         {
           id: 'books_menu',
           label: 'Books',
@@ -88,10 +95,27 @@ export default function Sidebar({
     {
       category: 'OPERATIONS',
       items: [
-        { 
-          id: 'book_issues_returns', 
-          label: 'Issues & Returns', 
-          icon: ArrowLeftRight
+        {
+          id: 'issues_returns_menu',
+          label: 'Issues & Returns',
+          icon: ArrowLeftRight,
+          children: [
+            {
+              id: 'student_issues_returns',
+              label: 'Students',
+              icon: GraduationCap
+            },
+            {
+              id: 'staff_issues_returns',
+              label: 'Staff',
+              icon: Users
+            }
+          ]
+        },
+        {
+          id: 'reports',
+          label: 'Reports',
+          icon: BarChart3
         }
       ]
     },
@@ -122,6 +146,7 @@ export default function Sidebar({
     if (currentTab === id) return true;
     if (id === 'dashboard' && (currentTab === 'admin_dashboard' || currentTab === 'student_dashboard')) return true;
     if (id === 'all_books' && (currentTab === 'admin_books' || currentTab === 'admin_in_library' || currentTab === 'student_catalog')) return true;
+    if (id === 'student_issues_returns' && (currentTab === 'book_issues_returns' || currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines')) return true;
     if (id === 'book_issues_returns' && (currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines')) return true;
     if (id === 'user_management' && (currentTab === 'admin_students' || currentTab === 'admin_permissions' || currentTab === 'admin_logs' || currentTab === 'student_profile')) return true;
     return false;
@@ -147,16 +172,28 @@ export default function Sidebar({
                        (currentUser?.role || '').toLowerCase() === 'superadmin';
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'library_management', 'settings']
-    : (Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
-        ? currentUser.permissions
-        : (activeRoleObj?.page_privileges || ['dashboard', 'all_books']));
+    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings']
+    : (() => {
+        const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
+          ? [...currentUser.permissions]
+          : [...(activeRoleObj?.page_privileges || ['dashboard', 'all_books'])];
+        if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
+          base.push('students');
+        }
+        if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
+          base.push('reports');
+        }
+        return base;
+      })();
 
   // Filter sections by role page privileges
   const isItemAllowed = (itemId) => {
     if (isSuperadmin) return true;
     if (itemId === 'book_categories') {
       return effectivePermissions.includes('book_categories') || effectivePermissions.includes('book_creation');
+    }
+    if (itemId === 'student_issues_returns' || itemId === 'staff_issues_returns') {
+      return effectivePermissions.includes(itemId) || effectivePermissions.includes('book_issues_returns');
     }
     return effectivePermissions.includes(itemId);
   };

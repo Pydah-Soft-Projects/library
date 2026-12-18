@@ -184,6 +184,8 @@ app.get('/api/hrms/employees/:empNo', hrmsController.getEmployeeByEmpNo);
 
 // 6d. SDMS Student Database Direct Integration (MySQL RDS)
 app.get('/api/sdms/students', sdmsController.getStudents);
+app.get('/api/sdms/students/filters', sdmsController.getStudentFilters);
+app.get('/api/sdms/students/directory', sdmsController.getStudentsDirectory);
 app.get('/api/sdms/students/:pin/photo', sdmsController.getStudentPhoto);
 app.get('/api/sdms/students/:pin', sdmsController.getStudentByPin);
 

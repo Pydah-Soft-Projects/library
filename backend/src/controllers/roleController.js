@@ -13,6 +13,8 @@ const PAGE_PRIVILEGES = [
   { id: 'book_creation', name: 'Create Book', description: 'Accession and add new book holdings with barcodes' },
   { id: 'all_books', name: 'All Books', description: 'Browse, search, edit, and inspect physical library catalog' },
   { id: 'book_issues_returns', name: 'Issues & Returns', description: 'Issue 30-day loans, return books, and manage fines' },
+  { id: 'students', name: 'Students', description: 'College-scoped live SDMS student directory' },
+  { id: 'reports', name: 'Reports', description: 'Total books, books taken by students, and return reports' },
   { id: 'user_management', name: 'User Management', description: 'HRMS employee directory, role assignments & page permissions' },
   { id: 'settings', name: 'Settings', description: 'Library lending policies, fine tariffs, and system settings' }
 ];

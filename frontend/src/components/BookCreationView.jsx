@@ -5,7 +5,7 @@ import {
   Check, ArrowRight, Hash, Bookmark, Eye, CheckCircle2,
   X, Tag, Barcode, Copy, Trash2, FolderPlus, Search, List,
   FileSpreadsheet, UploadCloud, Download, AlertCircle, FileText, CheckCircle,
-  Upload, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
+  Upload, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Edit3
 } from 'lucide-react';
 
 export default function BookCreationView({ 
@@ -14,6 +14,7 @@ export default function BookCreationView({
   libraries = [],
   initialTab = 'catalog',
   onAddBook, 
+  onUpdateBook,
   onBulkAddBooks,
   onNavigate, 
   onToast 
@@ -34,6 +35,7 @@ export default function BookCreationView({
 
   // Modals state
   const [isCreateBookModalOpen, setIsCreateBookModalOpen] = useState(false);
+  const [editingBook, setEditingBook] = useState(null);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [viewingCopiesBook, setViewingCopiesBook] = useState(null);
 
@@ -938,13 +940,27 @@ export default function BookCreationView({
                         </td>
 
                         <td className="py-3.5 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setViewingCopiesBook({ ...book, copies_detail: copiesList })}
-                            className="px-2.5 py-1 border border-zinc-200 hover:bg-zinc-100 rounded-lg text-zinc-700 text-xs font-medium transition-colors"
-                          >
-                            Copies ({copiesList.length})
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingBook({
+                                ...book,
+                                library_id: book.library_id?._id || book.library_id?.id || book.library_id || ''
+                              })}
+                              className="px-2.5 py-1 border border-zinc-200 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 rounded-lg text-zinc-700 text-xs font-medium transition-colors inline-flex items-center gap-1 cursor-pointer"
+                              title="Edit book details"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setViewingCopiesBook({ ...book, copies_detail: copiesList })}
+                              className="px-2.5 py-1 border border-zinc-200 hover:bg-zinc-100 rounded-lg text-zinc-700 text-xs font-medium transition-colors cursor-pointer"
+                            >
+                              Copies ({copiesList.length})
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -2032,6 +2048,220 @@ export default function BookCreationView({
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* ============================================================ */}
+      {/* POPUP 4: EDIT BOOK DETAILS MODAL */}
+      {/* ============================================================ */}
+      {editingBook && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl border border-zinc-200 shadow-lg max-w-xl w-full p-6 sm:p-7 space-y-5 max-h-[92vh] overflow-y-auto animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
+              <div>
+                <h3 className="font-bold text-base text-zinc-900">Edit Book Details</h3>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Modify saved book information and catalog details.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingBook(null)}
+                className="text-zinc-400 hover:text-zinc-600 p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!editingBook.title?.trim() || !editingBook.author?.trim()) {
+                  onToast?.('Book title and author are required.', 'danger');
+                  return;
+                }
+                const targetCat = editingBook.category || 'General';
+                const targetCatObj = categories.find(c => c.name === targetCat) || { name: targetCat, code: targetCat.slice(0, 3) };
+                const catCode = (targetCatObj.code || targetCat.slice(0, 3)).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'GEN';
+                const chosenLibId = (!isSuperadmin ? currentUser?.library_id : editingBook.library_id) || null;
+                const chosenLib = libraries.find(l => String(l.id || l._id) === String(chosenLibId));
+
+                const updatedPayload = {
+                  ...editingBook,
+                  title: editingBook.title.trim(),
+                  author: editingBook.author.trim(),
+                  category: targetCat,
+                  category_code: catCode,
+                  shelf: (editingBook.shelf || 'Central Stack').trim(),
+                  publisher: (editingBook.publisher || 'Institutional Press').trim(),
+                  edition: (editingBook.edition || 'Standard Edition').trim(),
+                  isbn: (editingBook.isbn || '').trim(),
+                  accession: String(editingBook.accession || '').trim(),
+                  barcode: String(editingBook.barcode || '').trim(),
+                  library_id: chosenLibId,
+                  library_name: chosenLib ? chosenLib.name : (editingBook.library_name || ''),
+                  library_code: chosenLib ? chosenLib.code : (editingBook.library_code || '')
+                };
+
+                if (onUpdateBook) {
+                  await onUpdateBook(updatedPayload);
+                } else {
+                  const bookId = updatedPayload.id || updatedPayload._id;
+                  await fetch(`/api/books/${bookId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(updatedPayload)
+                  });
+                  onToast?.(`Book "${updatedPayload.title}" updated.`, 'success');
+                }
+                setEditingBook(null);
+              }}
+              className="space-y-4 text-xs"
+            >
+              {/* Target Library */}
+              {libraries.length > 0 && (
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">
+                    Library {isSuperadmin ? '(Optional)' : '*'}
+                  </label>
+                  <select
+                    value={editingBook.library_id || ''}
+                    disabled={!isSuperadmin && Boolean(currentUser?.library_id)}
+                    onChange={(e) => setEditingBook({ ...editingBook, library_id: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 bg-white focus:outline-none focus:border-zinc-900 disabled:bg-zinc-100 disabled:text-zinc-600"
+                  >
+                    {isSuperadmin && <option value="">-- Global / Unassigned --</option>}
+                    {libraries.map(lib => (
+                      <option key={lib.id} value={lib.id}>
+                        {lib.name} ({lib.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Title & Author */}
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">Book Title *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingBook.title || ''}
+                    onChange={(e) => setEditingBook({ ...editingBook, title: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 focus:outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">Author(s) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingBook.author || ''}
+                    onChange={(e) => setEditingBook({ ...editingBook, author: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 focus:outline-none focus:border-zinc-900"
+                  />
+                </div>
+              </div>
+
+              {/* Category & Shelf */}
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">Book Category</label>
+                  <select
+                    value={editingBook.category || 'General'}
+                    onChange={(e) => setEditingBook({ ...editingBook, category: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 bg-white focus:outline-none focus:border-zinc-900"
+                  >
+                    <option value="General">General (Default)</option>
+                    {categories.filter(c => c.name !== 'General').map(c => (
+                      <option key={c.id || c.name} value={c.name}>
+                        {c.name} [{c.code}]
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">Shelf / Rack Location</label>
+                  <input
+                    type="text"
+                    value={editingBook.shelf || ''}
+                    onChange={(e) => setEditingBook({ ...editingBook, shelf: e.target.value })}
+                    placeholder="e.g. Rack A-01 (Row 1)"
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 focus:outline-none focus:border-zinc-900"
+                  />
+                </div>
+              </div>
+
+              {/* Publisher, Edition, ISBN */}
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">Publisher</label>
+                  <input
+                    type="text"
+                    value={editingBook.publisher || ''}
+                    onChange={(e) => setEditingBook({ ...editingBook, publisher: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 focus:outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">Edition</label>
+                  <input
+                    type="text"
+                    value={editingBook.edition || ''}
+                    onChange={(e) => setEditingBook({ ...editingBook, edition: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 focus:outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">ISBN</label>
+                  <input
+                    type="text"
+                    value={editingBook.isbn || ''}
+                    onChange={(e) => setEditingBook({ ...editingBook, isbn: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs font-mono text-zinc-900 focus:outline-none focus:border-zinc-900"
+                  />
+                </div>
+              </div>
+
+              {/* Accession & Barcode */}
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">Book / Accession Number</label>
+                  <input
+                    type="text"
+                    value={editingBook.accession || ''}
+                    onChange={(e) => setEditingBook({ ...editingBook, accession: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs font-mono text-zinc-900 focus:outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">Barcode</label>
+                  <input
+                    type="text"
+                    value={editingBook.barcode || ''}
+                    onChange={(e) => setEditingBook({ ...editingBook, barcode: e.target.value })}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs font-mono text-zinc-900 focus:outline-none focus:border-zinc-900"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-zinc-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingBook(null)}
+                  className="px-4 py-2 border border-zinc-200 rounded-xl text-xs font-medium text-zinc-600 hover:bg-zinc-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs cursor-pointer"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
