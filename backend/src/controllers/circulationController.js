@@ -145,23 +145,38 @@ async function issueBook(req, res) {
         return res.status(400).json({ error: 'Enter one individual book number, not an accession range.' });
       }
 
-      // Find book in MongoDB Atlas
-      let book = await Book.findOne({
-        $or: [
-          { barcode: cleanBarcode },
-          { accession: cleanBarcode },
-          { barcode: strippedBarcode },
-          { accession: strippedBarcode },
-          { title_id: cleanBarcode },
-          { titleId: cleanBarcode },
-          { title_id: strippedBarcode },
-          { titleId: strippedBarcode },
-          { 'copies_detail.barcode': cleanBarcode },
-          { 'copies_detail.barcode': strippedBarcode },
-          { 'copies_detail.accession': cleanBarcode },
-          { 'copies_detail.accession': strippedBarcode }
-        ]
-      });
+      // Find book in MongoDB Atlas (prioritize the active/selected library first)
+      const barcodeOrQuery = [
+        { barcode: cleanBarcode },
+        { accession: cleanBarcode },
+        { barcode: strippedBarcode },
+        { accession: strippedBarcode },
+        { title_id: cleanBarcode },
+        { titleId: cleanBarcode },
+        { title_id: strippedBarcode },
+        { titleId: strippedBarcode },
+        { 'copies_detail.barcode': cleanBarcode },
+        { 'copies_detail.barcode': strippedBarcode },
+        { 'copies_detail.accession': cleanBarcode },
+        { 'copies_detail.accession': strippedBarcode }
+      ];
+
+      let book = null;
+      if (resolvedLib) {
+        book = await Book.findOne({ library_id: resolvedLib._id, $or: barcodeOrQuery });
+        if (!book && /^\d+$/.test(cleanBarcode)) {
+          const scopedRangedBooks = await Book.find({ library_id: resolvedLib._id, accession: /^\s*\d+\s*[-–]\s*\d+\s*$/ });
+          const number = Number(cleanBarcode);
+          book = scopedRangedBooks.find(candidate => {
+            const range = String(candidate.accession).match(/^\s*(\d+)\s*[-–]\s*(\d+)\s*$/);
+            return range && number >= Number(range[1]) && number <= Number(range[2]);
+          }) || null;
+        }
+      }
+
+      if (!book) {
+        book = await Book.findOne({ $or: barcodeOrQuery });
+      }
 
       if (!book && /^\d+$/.test(cleanBarcode)) {
         const rangedBooks = await Book.find({ accession: /^\s*\d+\s*[-–]\s*\d+\s*$/ });
