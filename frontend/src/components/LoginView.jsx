@@ -1,3 +1,4 @@
+import { apiUrl, withBasePath } from '../utils/basePath';
 import React, { useState } from 'react';
 import { 
   Lock, Mail, ArrowRight, ArrowLeft, Eye, EyeOff, 
@@ -27,7 +28,7 @@ export default function LoginView({ onLoginSuccess, onToast, onBack }) {
     setIsLoading(true);
 
     try {
-      const response = await fetch('/api/auth/login', {
+      const response = await fetch(apiUrl('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: identifier.trim(), password })
@@ -76,7 +77,7 @@ export default function LoginView({ onLoginSuccess, onToast, onBack }) {
           {/* Header */}
           <div className="text-center space-y-2">
             <img
-              src="/campo-logos/favicon.ico"
+              src={withBasePath('/campo-logos/favicon.ico')}
               alt="Campo"
               className="w-12 h-12 rounded-xl shadow-xs mb-1 mx-auto"
             />

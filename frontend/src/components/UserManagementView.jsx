@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/basePath';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Users, Search, Plus, ShieldCheck, Lock, Unlock, 
@@ -104,7 +105,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
     try {
       // Strictly fetch mapped library staff users from HRMS assignments
       const libQuery = !isSuperadmin && currentUser?.library_id ? `?library_id=${encodeURIComponent(currentUser.library_id)}` : '';
-      const assignRes = await fetch(`/api/roles/assignments${libQuery}`);
+      const assignRes = await fetch(apiUrl(`/api/roles/assignments${libQuery}`));
       const assignData = await assignRes.json();
       if (assignData && Array.isArray(assignData.users)) {
         setMappedUsers(assignData.users);
@@ -123,7 +124,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
       }
 
       // 2. Fetch Roles (merged with standard library roles)
-      const roleRes = await fetch('/api/roles');
+      const roleRes = await fetch(apiUrl('/api/roles'));
       const roleData = await roleRes.json();
       const seen = new Set();
       const mergedRoles = [];
@@ -141,14 +142,14 @@ export default function UserManagementView({ currentUser = null, libraries: prop
       setRoles(mergedRoles);
 
       // 3. Fetch HRMS Departments
-      const deptRes = await fetch('/api/hrms/departments');
+      const deptRes = await fetch(apiUrl('/api/hrms/departments'));
       const deptData = await deptRes.json();
       if (deptData && Array.isArray(deptData.departments)) {
         setDepartments(deptData.departments);
       }
 
       // 4. Fetch Configured Libraries
-      const libRes = await fetch('/api/libraries');
+      const libRes = await fetch(apiUrl('/api/libraries'));
       const libData = await libRes.json();
       if (libData && Array.isArray(libData.libraries)) {
         setLibraries(libData.libraries);
@@ -184,7 +185,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
 
     hrmsDebounceRef.current = setTimeout(async () => {
       try {
-        const searchRes = await fetch('/api/hrms/employees?search=' + encodeURIComponent(cleanId) + '&limit=25');
+        const searchRes = await fetch(apiUrl('/api/hrms/employees?search=') + encodeURIComponent(cleanId) + '&limit=25');
         const searchData = await searchRes.json();
         if (searchData.employees && Array.isArray(searchData.employees)) {
           setHrmsSearchResults(searchData.employees);
@@ -246,7 +247,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
 
     try {
       const selectedLib = libraries.find(l => l.id === userForm.library_id) || null;
-      const res = await fetch('/api/roles/assign', {
+      const res = await fetch(apiUrl('/api/roles/assign'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -318,13 +319,13 @@ export default function UserManagementView({ currentUser = null, libraries: prop
 
     try {
       // 1. Delete HRMS user assignment
-      const res = await fetch(`/api/roles/assignments/${user.emp_no}`, { method: 'DELETE' });
+      const res = await fetch(apiUrl(`/api/roles/assignments/${user.emp_no}`), { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to delete user mapping');
 
       // 2. Also delete from patron/user directory if id is present
       if (user.id) {
-        await fetch(`/api/users/${user.id}`, { method: 'DELETE' }).catch(() => {});
+        await fetch(apiUrl(`/api/users/${user.id}`), { method: 'DELETE' }).catch(() => {});
       }
 
       if (onToast) onToast(`User account for ${user.name} (#${user.emp_no}) deleted successfully.`, 'info');
@@ -374,7 +375,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
 
     // 3. Persist to backend
     try {
-      const res = await fetch('/api/roles/user-privilege', {
+      const res = await fetch(apiUrl('/api/roles/user-privilege'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -419,7 +420,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
     const targetLib = libraries.find(l => l.id === targetLibId) || null;
 
     try {
-      const res = await fetch('/api/roles/assign', {
+      const res = await fetch(apiUrl('/api/roles/assign'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -466,7 +467,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
     }
 
     try {
-      const res = await fetch('/api/roles', {
+      const res = await fetch(apiUrl('/api/roles'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -528,7 +529,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
     }
 
     try {
-      const res = await fetch(`/api/roles/${editingRole.id}`, {
+      const res = await fetch(apiUrl(`/api/roles/${editingRole.id}`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -599,7 +600,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
       if (onToast) onToast(`Role "${role.name}" deleted successfully.`, 'info');
 
       // Call backend DELETE endpoint
-      await fetch(`/api/roles/${role.id || encodeURIComponent(role.name)}`, { method: 'DELETE' }).catch(() => {});
+      await fetch(apiUrl(`/api/roles/${role.id || encodeURIComponent(role.name)}`), { method: 'DELETE' }).catch(() => {});
     } catch (err) {
       if (onToast) onToast(err.message, 'danger');
     }

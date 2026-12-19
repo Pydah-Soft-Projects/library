@@ -1,3 +1,4 @@
+import { withBasePath } from '../utils/basePath';
 import React from 'react';
 import { 
   BookOpen, 
@@ -22,7 +23,7 @@ export default function LandingView({ onNavigateToLogin }) {
         {/* Logo & Portal Identity */}
         <div className="flex items-center gap-3">
           <img
-            src="/campo-logos/favicon.ico"
+            src={withBasePath('/campo-logos/favicon.ico')}
             alt="Campo"
             className="w-10 h-10 rounded-xl shadow-xs shrink-0"
           />

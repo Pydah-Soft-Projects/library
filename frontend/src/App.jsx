@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { BASE_PATH, withBasePath, stripBasePath, apiUrl } from './utils/basePath';
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
 import LoginView from './components/LoginView';
@@ -31,16 +32,17 @@ if (typeof window !== 'undefined') {
   try {
     const hasSsoToken = new URLSearchParams(window.location.search).has('token');
     const token = localStorage.getItem('lm_jwt_token');
+    const cleanPathname = stripBasePath(window.location.pathname);
     if (!hasSsoToken) {
       if (!token) {
-        if (window.location.pathname !== '/login' || window.location.hash) {
-          window.history.replaceState(null, '', '/login');
+        if (cleanPathname !== '/login' || window.location.hash) {
+          window.history.replaceState(null, '', withBasePath('/login'));
         }
       } else if (window.location.hash) {
         const cleanSegment = window.location.hash.replace(/^#\/?/, '').split('/')[0].toLowerCase().trim();
         const VALID = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'user_management', 'settings'];
         const target = cleanSegment && VALID.includes(cleanSegment) ? `/${cleanSegment}` : '/dashboard';
-        window.history.replaceState(null, '', target);
+        window.history.replaceState(null, '', withBasePath(target));
       }
     }
   } catch {}
@@ -75,7 +77,7 @@ export default function App() {
       return false;
     }
   });
-  const [unauthView, setUnauthView] = useState(() => (window.location.pathname === '/login' ? 'login' : 'landing'));
+  const [unauthView, setUnauthView] = useState(() => (stripBasePath(window.location.pathname) === '/login' ? 'login' : 'landing'));
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       const saved = localStorage.getItem('lm_jwt_user');
@@ -102,7 +104,8 @@ export default function App() {
   const VALID_TABS = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings'];
 
   const getCleanPath = (pathname) => {
-    const segment = (pathname || '').replace(/^\/+/, '').split('/')[0].toLowerCase().trim();
+    const stripped = stripBasePath(pathname);
+    const segment = (stripped || '').replace(/^\/+/, '').split('/')[0].toLowerCase().trim();
     return VALID_TABS.includes(segment) ? segment : null;
   };
 
@@ -112,7 +115,7 @@ export default function App() {
       if (window.location.hash) {
         const hashSegment = window.location.hash.replace(/^#\/?/, '').split('/')[0].toLowerCase().trim();
         if (VALID_TABS.includes(hashSegment)) {
-          window.history.replaceState(null, '', `/${hashSegment}`);
+          window.history.replaceState(null, '', withBasePath(`/${hashSegment}`));
           return hashSegment;
         }
       }
@@ -134,7 +137,7 @@ export default function App() {
   const [libraries, setLibraries] = useState([]);
 
   useEffect(() => {
-    fetch('/api/libraries')
+    fetch(apiUrl('/api/libraries'))
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.libraries)) {
@@ -145,7 +148,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/roles/assignments')
+    fetch(apiUrl('/api/roles/assignments'))
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.users)) {
@@ -161,12 +164,12 @@ export default function App() {
   useEffect(() => {
     if (isSsoLoading) return;
     if (!authToken) {
-      const targetPath = unauthView === 'login' ? '/login' : '/';
+      const targetPath = withBasePath(unauthView === 'login' ? '/login' : '/');
       if (window.location.pathname !== targetPath || window.location.hash) {
         window.history.replaceState(null, '', targetPath);
       }
     } else if (currentTab) {
-      const targetPath = `/${currentTab}`;
+      const targetPath = withBasePath(`/${currentTab}`);
       if (window.location.pathname !== targetPath || window.location.hash) {
         window.history.replaceState(null, '', targetPath);
       }
@@ -181,7 +184,7 @@ export default function App() {
     let cancelled = false;
     const syncSwitcher = () => {
       if (cancelled) return;
-      const path = (window.location.pathname || '').toLowerCase();
+      const path = stripBasePath(window.location.pathname || '').toLowerCase();
       const isPublicOrAuthRoute = path === '/' || path === '/login' || path === '/sso-login';
       const isSsoSession = authMethod === 'sso' || localStorage.getItem('lm_auth_method') === 'sso';
       const el = document.querySelector('pydah-portal-switcher');
@@ -219,7 +222,7 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       if (!authToken) {
-        if (window.location.pathname === '/login') {
+        if (stripBasePath(window.location.pathname) === '/login') {
           setUnauthView('login');
         } else {
           setUnauthView('landing');
@@ -323,7 +326,7 @@ export default function App() {
 
   // Fetch all dynamic roles from MongoDB Atlas backend
   useEffect(() => {
-    fetch('/api/roles')
+    fetch(apiUrl('/api/roles'))
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.roles)) {
@@ -335,7 +338,7 @@ export default function App() {
 
   // Fetch all registered patrons/users live from MongoDB Atlas backend
   useEffect(() => {
-    fetch('/api/users')
+    fetch(apiUrl('/api/users'))
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.users)) {
@@ -350,7 +353,7 @@ export default function App() {
   useEffect(() => {
     const isSuper = (currentUser?.role || '').toLowerCase() === 'superadmin';
     const libParam = !isSuper && currentUser?.library_id ? `?library_id=${encodeURIComponent(currentUser.library_id)}` : '';
-    fetch(`/api/books${libParam}`)
+    fetch(apiUrl(`/api/books${libParam}`))
       .then(res => res.json())
       .then(data => {
         if (data && data.books && Array.isArray(data.books)) {
@@ -430,7 +433,7 @@ export default function App() {
   useEffect(() => {
     const isSuper = (currentUser?.role || '').toLowerCase() === 'superadmin';
     const libParam = !isSuper && currentUser?.library_id ? `?library_id=${encodeURIComponent(currentUser.library_id)}` : '';
-    fetch(`/api/circulation/loans${libParam}`)
+    fetch(apiUrl(`/api/circulation/loans${libParam}`))
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.loans)) {
@@ -450,7 +453,7 @@ export default function App() {
 
   // Sync fine ledgers live from MongoDB Atlas backend
   useEffect(() => {
-    fetch('/api/fines')
+    fetch(apiUrl('/api/fines'))
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.fines)) {
@@ -463,7 +466,7 @@ export default function App() {
 
   // Sync hold reservations live from MongoDB Atlas backend
   useEffect(() => {
-    fetch('/api/circulation/reservations')
+    fetch(apiUrl('/api/circulation/reservations'))
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.reservations)) {
@@ -476,7 +479,7 @@ export default function App() {
 
   // Sync security audit trails live from MongoDB Atlas backend
   useEffect(() => {
-    fetch('/api/audit-logs')
+    fetch(apiUrl('/api/audit-logs'))
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.logs) && data.logs.length > 0) {
@@ -513,7 +516,7 @@ export default function App() {
   });
 
   useEffect(() => {
-    fetch('/api/settings', { cache: 'no-store' })
+    fetch(apiUrl('/api/settings'), { cache: 'no-store' })
       .then(res => res.json())
       .then(data => {
         if (data && data.settings) {
@@ -582,7 +585,7 @@ export default function App() {
 
     const nextTab = currentTab && VALID_TABS.includes(currentTab) ? currentTab : 'dashboard';
     setCurrentTab(nextTab);
-    window.history.replaceState(null, '', `/${nextTab}`);
+    window.history.replaceState(null, '', withBasePath(`/${nextTab}`));
 
     addToast(`Welcome, ${user.full_name}! Signed in successfully. JWT verified.`, 'success');
     addAuditLog(`JWT AUTH: "${user.full_name}" (${user.patron_id || user.email}) authenticated. Role: ${user.role}.`);
@@ -609,13 +612,13 @@ export default function App() {
 
     if (showToast && currentAuthMethod === 'sso') {
       const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-      const crmUrl = import.meta.env.VITE_CRM_URL || (isLocal ? 'http://localhost:5173' : 'https://crm.pydah.edu.in');
+      const crmUrl = import.meta.env.VITE_CRM_URL || (isLocal ? 'http://localhost:5173' : window.location.origin);
       window.location.href = crmUrl;
       return;
     }
 
     setUnauthView('login');
-    window.history.replaceState(null, '', '/login');
+    window.history.replaceState(null, '', withBasePath('/login'));
     if (showToast) {
       addToast('Logged out of institutional session. JWT invalidated.', 'info');
     }
@@ -644,7 +647,7 @@ export default function App() {
         } catch {}
       }
 
-      fetch('/api/auth/sso-login', {
+      fetch(apiUrl('/api/auth/sso-login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ encryptedToken: ssoToken })
@@ -659,7 +662,7 @@ export default function App() {
         .catch((err) => {
           addToast(err.message || 'CRM SSO login failed. Please sign in manually.', 'danger');
           setUnauthView('login');
-          window.history.replaceState(null, '', '/login');
+          window.history.replaceState(null, '', withBasePath('/login'));
         })
         .finally(() => {
           setIsSsoLoading(false);
@@ -669,7 +672,7 @@ export default function App() {
 
     const token = localStorage.getItem('lm_jwt_token');
     if (token) {
-      fetch('/api/auth/verify', {
+      fetch(apiUrl('/api/auth/verify'), {
         headers: { 'Authorization': `Bearer ${token}` }
       })
         .then(res => res.json())
@@ -781,7 +784,7 @@ export default function App() {
       const finalDept = barcodeOrPayload.department || 'General';
 
       try {
-        const res = await fetch('/api/circulation/issue', {
+        const res = await fetch(apiUrl('/api/circulation/issue'), {
           method: 'POST',
           headers: { 
             'Content-Type': 'application/json',
@@ -926,7 +929,7 @@ export default function App() {
 
     let backendLoan = null;
     try {
-      const res = await fetch('/api/circulation/issue', {
+      const res = await fetch(apiUrl('/api/circulation/issue'), {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -1053,7 +1056,7 @@ export default function App() {
 
     let apiReturnDate = null;
     try {
-      const res = await fetch('/api/circulation/return', {
+      const res = await fetch(apiUrl('/api/circulation/return'), {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -1127,7 +1130,7 @@ export default function App() {
   };
 
   const handleManualReturnBook = async manualReturn => {
-    const response = await fetch('/api/circulation/manual-return', {
+    const response = await fetch(apiUrl('/api/circulation/manual-return'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -1189,7 +1192,7 @@ export default function App() {
     const newDueDateStr = validCurrentDue.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
     try {
-      fetch('/api/circulation/renew', {
+      fetch(apiUrl('/api/circulation/renew'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1224,7 +1227,7 @@ export default function App() {
     }
 
     try {
-      const res = await fetch('/api/circulation/reserve', {
+      const res = await fetch(apiUrl('/api/circulation/reserve'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1255,7 +1258,7 @@ export default function App() {
     const target = reservations.find(r => r.id === reservationId);
     setReservations(prev => prev.filter(r => r.id !== reservationId));
     try {
-      fetch(`/api/circulation/reservations/${reservationId}`, {
+      fetch(apiUrl(`/api/circulation/reservations/${reservationId}`), {
         method: 'DELETE',
         headers: { ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}) }
       }).catch(() => {});
@@ -1276,7 +1279,7 @@ export default function App() {
 
     // Persist status change to MongoDB Atlas backend
     try {
-      fetch(`/api/users/${student.id}`, {
+      fetch(apiUrl(`/api/users/${student.id}`), {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -1303,7 +1306,7 @@ export default function App() {
 
     // Sync to backend auth database so they can immediately log in
     try {
-      await fetch('/api/auth/register', {
+      await fetch(apiUrl('/api/auth/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1339,7 +1342,7 @@ export default function App() {
       library_id: newBook.library_id || (!isSuperadmin ? currentUser?.library_id : null) || null
     };
     try {
-      const res = await fetch('/api/books', {
+      const res = await fetch(apiUrl('/api/books'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1372,7 +1375,7 @@ export default function App() {
     try {
       for (let i = 0; i < booksArray.length; i += CHUNK_SIZE) {
         const chunk = booksArray.slice(i, i + CHUNK_SIZE);
-        const res = await fetch('/api/books/bulk', {
+        const res = await fetch(apiUrl('/api/books/bulk'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1415,8 +1418,8 @@ export default function App() {
     try {
       const libParam = !isSuperadmin && currentUser?.library_id ? `?library_id=${encodeURIComponent(currentUser.library_id)}` : '';
       const [booksResponse, loansResponse] = await Promise.all([
-        fetch(`/api/books${libParam}`),
-        fetch(`/api/circulation/loans${libParam}`)
+        fetch(apiUrl(`/api/books${libParam}`)),
+        fetch(apiUrl(`/api/circulation/loans${libParam}`))
       ]);
       if (!booksResponse.ok || !loansResponse.ok) {
         throw new Error('Could not reload the latest books and circulation data.');
@@ -1453,7 +1456,7 @@ export default function App() {
   // Bulk Import Circulations (Issues & Returns Spreadsheet) via REST API
   const handleBulkImportCirculations = async (circulationsArray) => {
     try {
-      const res = await fetch('/api/circulation/bulk', {
+      const res = await fetch(apiUrl('/api/circulation/bulk'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1480,7 +1483,7 @@ export default function App() {
   const handleUpdateBook = async (updatedBook) => {
     const bookId = updatedBook.id || updatedBook._id;
     try {
-      await fetch(`/api/books/${bookId}`, {
+      await fetch(apiUrl(`/api/books/${bookId}`), {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -1498,7 +1501,7 @@ export default function App() {
   const handleDeleteBook = async (bookId) => {
     const target = books.find(b => b.id === bookId || b._id === bookId);
     try {
-      await fetch(`/api/books/${bookId}`, {
+      await fetch(apiUrl(`/api/books/${bookId}`), {
         method: 'DELETE',
         headers: { ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}) }
       });
@@ -1512,7 +1515,7 @@ export default function App() {
   const handleCollectCash = (fine) => {
     // Settle fine dynamically in MongoDB Atlas
     try {
-      fetch(`/api/fines/${fine.id}/collect`, {
+      fetch(apiUrl(`/api/fines/${fine.id}/collect`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1553,7 +1556,7 @@ export default function App() {
   const handleConfirmUpi = (fine) => {
     // Settle fine dynamically in MongoDB Atlas
     try {
-      fetch(`/api/fines/${fine.id}/collect`, {
+      fetch(apiUrl(`/api/fines/${fine.id}/collect`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1592,7 +1595,7 @@ export default function App() {
   const handleConfirmWaive = (fine, reason) => {
     // Waive fine dynamically in MongoDB Atlas
     try {
-      fetch(`/api/fines/${fine.id}/waive`, {
+      fetch(apiUrl(`/api/fines/${fine.id}/waive`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1658,14 +1661,14 @@ export default function App() {
             onToast={addToast}
             onBack={() => {
               setUnauthView('landing');
-              window.history.pushState(null, '', '/');
+              window.history.pushState(null, '', withBasePath('/'));
             }}
           />
         ) : (
           <LandingView
             onNavigateToLogin={() => {
               setUnauthView('login');
-              window.history.pushState(null, '', '/login');
+              window.history.pushState(null, '', withBasePath('/login'));
             }}
           />
         )}

@@ -1,6 +1,7 @@
+import { apiUrl } from '../utils/basePath';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import * as XLSX from 'xlsx';
-import { 
+import {
   BookOpen, Plus, Sparkles, RefreshCw, Layers, MapPin, 
   Check, ArrowRight, Hash, Bookmark, Eye, CheckCircle2,
   X, Tag, Barcode, Copy, Trash2, FolderPlus, Search, List,
@@ -60,7 +61,7 @@ export default function BookCreationView({
 
   // Fetch all backend dynamic categories from MongoDB Atlas on mount
   useEffect(() => {
-    fetch('/api/categories')
+    fetch(apiUrl('/api/categories'))
       .then(res => res.json())
       .then(data => {
         if (data && Array.isArray(data.categories)) {
@@ -632,7 +633,7 @@ export default function BookCreationView({
         }
         setImportCount(res?.count || payload.length);
       } else {
-        const res = await fetch('/api/books/bulk', {
+        const res = await fetch(apiUrl('/api/books/bulk'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ books: payload, library_id: effectiveLibId })
@@ -690,7 +691,7 @@ export default function BookCreationView({
     setSelectedCategoryName(cleanName);
 
     // Sync to backend if endpoint available
-    fetch('/api/categories', {
+    fetch(apiUrl('/api/categories'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newCat)
@@ -708,7 +709,7 @@ export default function BookCreationView({
     if (!window.confirm(`Delete category "${catName}"?`)) return;
     setCategories(prev => prev.filter(c => c.id !== catId && c.name !== catName));
 
-    fetch(`/api/categories/${catId}`, { method: 'DELETE' }).catch(() => {});
+    fetch(apiUrl(`/api/categories/${catId}`), { method: 'DELETE' }).catch(() => {});
     if (onToast) onToast(`Category "${catName}" removed.`, 'info');
   };
 
@@ -2107,7 +2108,7 @@ export default function BookCreationView({
                   await onUpdateBook(updatedPayload);
                 } else {
                   const bookId = updatedPayload.id || updatedPayload._id;
-                  await fetch(`/api/books/${bookId}`, {
+                  await fetch(apiUrl(`/api/books/${bookId}`), {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(updatedPayload)

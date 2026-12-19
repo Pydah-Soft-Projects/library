@@ -1,3 +1,4 @@
+import { apiUrl, withBasePath } from '../utils/basePath';
 import React, { useState, useEffect } from 'react';
 import { 
   LayoutGrid, 
@@ -37,7 +38,7 @@ export default function Sidebar({
     if (propRoles && propRoles.length > 0) {
       setInternalRoles(propRoles);
     } else {
-      fetch('/api/roles')
+      fetch(apiUrl('/api/roles'))
         .then(res => res.json())
         .then(data => {
           if (data && Array.isArray(data.roles)) {
@@ -258,7 +259,7 @@ export default function Sidebar({
             <div className="flex flex-col items-center justify-center text-center w-full">
               <div className="flex items-center justify-center w-full">
                 <img
-                  src="/campo-logos/campo_logo_transparent_hq.png"
+                  src={withBasePath('/campo-logos/campo_logo_transparent_hq.png')}
                   alt="Campo"
                   className="h-7 w-auto object-contain object-center max-w-[120px]"
                   onError={(e) => {
@@ -286,7 +287,7 @@ export default function Sidebar({
           ) : (
             <div className="flex flex-col items-center justify-center py-1">
               <img
-                src="/campo-logos/favicon.ico"
+                src={withBasePath('/campo-logos/favicon.ico')}
                 alt="Campo"
                 title="Campo Library Management"
                 className="w-9 h-9 rounded-xl shadow-xs"

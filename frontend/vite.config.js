@@ -41,6 +41,7 @@ export default defineConfig(({ mode }) => {
   const backendUrl = env.VITE_BACKEND_URL || `http://127.0.0.1:${env.PORT || 5000}`
 
   return {
+    base: env.VITE_BASE_PATH || '/library/',
     plugins: [react(), legacyCssFallbackPlugin()],
     build: {
       target: ['chrome80', 'edge80', 'firefox78', 'safari13', 'es2018'],

@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/basePath';
 import React, { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { 
   ArrowLeftRight, Calendar, Clock, AlertTriangle,
@@ -57,8 +58,8 @@ function PatronPhoto({ student, size = 'md', className = '' }) {
   const isFaculty = student?.patronType === 'faculty' || student?.memberType === 'faculty';
   const patronId = student?.emp_no || student?.patronId || student?.pin_no || student?.rollNo;
   const directoryPhotoUrl = isFaculty
-    ? (student?.has_photo && patronId ? `/api/hrms/employees/${encodeURIComponent(patronId)}/photo` : null)
-    : (student?.has_photo && patronId ? `/api/sdms/students/${encodeURIComponent(patronId)}/photo` : null);
+    ? (student?.has_photo && patronId ? apiUrl(`/api/hrms/employees/${encodeURIComponent(patronId)}/photo`) : null)
+    : (student?.has_photo && patronId ? apiUrl(`/api/sdms/students/${encodeURIComponent(patronId)}/photo`) : null);
   const rawPhoto = student?.photo || student?.student_photo || student?.employee_photo ||
     student?.employee_image || student?.profile_photo || student?.profile_image ||
     student?.image || student?.photo_url || student?.image_url || student?.avatar;
@@ -201,8 +202,8 @@ export default function BookIssuesReturnsView({
       inspectSearchAbortRef.current = controller;
       setIsFetchingInspectingStudent(true);
       fetch(isFaculty
-        ? `/api/hrms/employees/${encodeURIComponent(patronId)}`
-        : `/api/sdms/students/${encodeURIComponent(patronId)}`,
+        ? apiUrl(`/api/hrms/employees/${encodeURIComponent(patronId)}`)
+        : apiUrl(`/api/sdms/students/${encodeURIComponent(patronId)}`),
       { signal: controller.signal })
         .then(res => res.json())
         .then(data => {
@@ -476,7 +477,7 @@ export default function BookIssuesReturnsView({
 
       try {
         const isFaculty = memberType === 'faculty';
-        const endpoint = isFaculty ? '/api/hrms/employees' : '/api/sdms/students';
+        const endpoint = isFaculty ? apiUrl('/api/hrms/employees') : apiUrl('/api/sdms/students');
         const params = new URLSearchParams({ search: query, limit: '20' });
         if (!isFaculty && effectiveLibraryId) {
           params.set('library_id', effectiveLibraryId);
@@ -778,7 +779,7 @@ export default function BookIssuesReturnsView({
       const controller = new AbortController();
       returnSearchAbortRef.current = controller;
       const isFaculty = returnMemberType === 'faculty';
-      const endpoint = isFaculty ? '/api/hrms/employees' : '/api/sdms/students';
+      const endpoint = isFaculty ? apiUrl('/api/hrms/employees') : apiUrl('/api/sdms/students');
       const params = new URLSearchParams({ search: clean, limit: '8' });
       if (!isFaculty && effectiveLibraryId) {
         params.set('library_id', effectiveLibraryId);
@@ -853,8 +854,8 @@ export default function BookIssuesReturnsView({
       const controller = new AbortController();
       returnSearchAbortRef.current = controller;
       fetch(isFaculty
-        ? `/api/hrms/employees/${encodeURIComponent(loan.patronId)}`
-        : `/api/sdms/students/${encodeURIComponent(loan.patronId)}`,
+        ? apiUrl(`/api/hrms/employees/${encodeURIComponent(loan.patronId)}`)
+        : apiUrl(`/api/sdms/students/${encodeURIComponent(loan.patronId)}`),
       { signal: controller.signal })
         .then(res => res.json())
         .then(data => {
@@ -999,8 +1000,8 @@ export default function BookIssuesReturnsView({
       while (nextIndex < queue.length && !signal.aborted) {
         const member = queue[nextIndex++];
         const endpoint = member.patronType === 'faculty'
-          ? `/api/hrms/employees/${encodeURIComponent(member.patronId)}`
-          : `/api/sdms/students/${encodeURIComponent(member.patronId)}`;
+          ? apiUrl(`/api/hrms/employees/${encodeURIComponent(member.patronId)}`)
+          : apiUrl(`/api/sdms/students/${encodeURIComponent(member.patronId)}`);
 
         try {
           const response = await fetch(endpoint, { signal });
@@ -1446,7 +1447,7 @@ export default function BookIssuesReturnsView({
       if (onBulkImportCirculations) {
         await onBulkImportCirculations(bulkMatchedRows);
       } else {
-        const res = await fetch('/api/circulation/bulk', {
+        const res = await fetch(apiUrl('/api/circulation/bulk'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ circulations: bulkMatchedRows })

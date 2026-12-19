@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/basePath';
 import React, { useState, useEffect } from 'react';
 import { Save, Clock, Building2, ShieldCheck, CheckCircle2, RefreshCw } from 'lucide-react';
 
@@ -33,7 +34,7 @@ export default function SettingsView({
   const loadSettingsFromDB = async (showToast = false) => {
     setRefreshing(true);
     try {
-      const res = await fetch(`/api/settings?_t=${Date.now()}`, {
+      const res = await fetch(apiUrl(`/api/settings?_t=${Date.now()}`), {
         cache: 'no-store',
         headers: {
           'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -91,7 +92,7 @@ export default function SettingsView({
     };
 
     try {
-      const res = await fetch('/api/settings', {
+      const res = await fetch(apiUrl('/api/settings'), {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

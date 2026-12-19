@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/basePath';
 import React, { useState } from 'react';
 import { 
   User, Award, ShieldCheck, Mail, Phone, BookOpen, LogOut, 
@@ -66,7 +67,7 @@ export default function StudentProfileView({
 
       // Sync password with backend
       try {
-        await fetch('/api/auth/reset-password', {
+        await fetch(apiUrl('/api/auth/reset-password'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

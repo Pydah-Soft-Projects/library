@@ -2,25 +2,25 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/x-icon" href="/campo-logos/favicon.ico" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/campo-logos/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/campo-logos/favicon-16x16.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/campo-logos/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="sitemap" type="application/xml" title="Sitemap" href="/campo-logos/sitemap.xml" />
+    <link rel="icon" type="image/x-icon" href="%BASE_URL%campo-logos/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="%BASE_URL%campo-logos/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="%BASE_URL%campo-logos/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%campo-logos/apple-touch-icon.png" />
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="%BASE_URL%campo-logos/sitemap.xml" />
     <meta name="theme-color" content="#0f172a" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Central Academic Library Management System for Campo: 30-day loans, dynamic fine accrual, real-time dual-counter catalog, and circulation desk." />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Campo - Library Management System" />
     <meta property="og:description" content="Central Academic Library Management System for Campo: 30-day loans, dynamic fine accrual, real-time dual-counter catalog, and circulation desk." />
-    <meta property="og:image" content="/campo-logos/og-image.png" />
+    <meta property="og:image" content="%BASE_URL%campo-logos/og-image.png" />
     <meta property="og:image:width" content="800" />
     <meta property="og:image:height" content="800" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Campo - Library Management System" />
     <meta name="twitter:description" content="Central Academic Library Management System for Campo: 30-day loans, dynamic fine accrual, real-time dual-counter catalog, and circulation desk." />
-    <meta name="twitter:image" content="/campo-logos/og-image.png" />
+    <meta name="twitter:image" content="%BASE_URL%campo-logos/og-image.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Campo - Library Management System</title>
@@ -56,8 +56,8 @@
     <script>
       (function() {
         var isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-        var crmApi = isLocal ? 'http://localhost:8000' : 'https://crm.pydah.edu.in';
-        var crmLanding = isLocal ? 'http://localhost:5173' : 'https://crm.pydah.edu.in';
+        var crmApi = isLocal ? 'http://localhost:8000' : window.location.origin;
+        var crmLanding = isLocal ? 'http://localhost:5173' : window.location.origin;
         var s = document.createElement('script');
         s.src = crmApi + '/portal-switcher.js';
         s.setAttribute('data-current-portal', 'library-management');

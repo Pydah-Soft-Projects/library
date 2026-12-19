@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/basePath';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   GraduationCap,
@@ -55,7 +56,7 @@ export default function StudentsDirectoryView({
     const effectiveLibId = !isSuperadmin ? (currentUser?.library_id || selectedLibraryId) : selectedLibraryId;
     const params = new URLSearchParams();
     if (effectiveLibId) params.set('library_id', effectiveLibId);
-    fetch(`/api/sdms/students/filters?${params.toString()}`, {
+    fetch(apiUrl(`/api/sdms/students/filters?${params.toString()}`), {
       headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
     })
       .then(res => res.json())
@@ -102,7 +103,7 @@ export default function StudentsDirectoryView({
       if (branchFilter) params.set('branch', branchFilter);
       if (yearFilter) params.set('year', yearFilter);
 
-      const res = await fetch(`/api/sdms/students/directory?${params.toString()}`, {
+      const res = await fetch(apiUrl(`/api/sdms/students/directory?${params.toString()}`), {
         headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
       });
       const data = await res.json();

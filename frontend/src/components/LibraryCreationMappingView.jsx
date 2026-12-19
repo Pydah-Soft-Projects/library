@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/basePath';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Building2,
@@ -42,8 +43,8 @@ export default function LibraryCreationMappingView({ authToken, onToast }) {
     setIsLoading(true);
     try {
       const [libRes, colRes] = await Promise.all([
-        fetch('/api/libraries', { headers: authHeaders() }),
-        fetch('/api/libraries/colleges', { headers: authHeaders() })
+        fetch(apiUrl('/api/libraries'), { headers: authHeaders() }),
+        fetch(apiUrl('/api/libraries/colleges'), { headers: authHeaders() })
       ]);
       const libData = await libRes.json();
       const colData = await colRes.json();
@@ -122,7 +123,7 @@ export default function LibraryCreationMappingView({ authToken, onToast }) {
 
     setIsSaving(true);
     try {
-      const url = editingId ? `/api/libraries/${editingId}` : '/api/libraries';
+      const url = editingId ? apiUrl(`/api/libraries/${editingId}`) : apiUrl('/api/libraries');
       const method = editingId ? 'PUT' : 'POST';
       const payload = {
         name: formName.trim(),
@@ -160,7 +161,7 @@ export default function LibraryCreationMappingView({ authToken, onToast }) {
   const handleDeleteLibrary = async (lib) => {
     if (!window.confirm(`Delete library "${lib.name}" (${lib.code})?`)) return;
     try {
-      const res = await fetch(`/api/libraries/${lib.id}`, {
+      const res = await fetch(apiUrl(`/api/libraries/${lib.id}`), {
         method: 'DELETE',
         headers: authHeaders()
       });
@@ -207,7 +208,7 @@ export default function LibraryCreationMappingView({ authToken, onToast }) {
         id: Number(c.id),
         code: String(c.code || c.id).trim()
       }));
-      const res = await fetch(`/api/libraries/${selectedLibrary.id}`, {
+      const res = await fetch(apiUrl(`/api/libraries/${selectedLibrary.id}`), {
         method: 'PUT',
         headers: authHeaders(),
         body: JSON.stringify({
