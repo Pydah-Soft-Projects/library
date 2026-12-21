@@ -2080,7 +2080,7 @@ export default function BookIssuesReturnsView({
                         };
                         const patronHistory = (Array.isArray(loans) ? loans : [])
                           .filter(l => {
-                            if (!l) return false;
+                            if (!l || !isActiveLoan(l)) return false;
                             const lpType = getPatronType(l);
                             if (lpType !== memberType) return false;
                             return normalizePatronId(l.patronId || l.patron_id, memberType) === targetPid;
@@ -2145,7 +2145,7 @@ export default function BookIssuesReturnsView({
                             <div className="px-3 py-2 bg-white border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
                               <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                                 <BookOpen className="w-3.5 h-3.5 text-blue-600" />
-                                <span>Recent &amp; Past Books Taken ({patronHistory.length})</span>
+                                <span>Books Carrying ({patronHistory.length})</span>
                               </span>
                               {totalUnpaidFine > 0 ? (
                                 <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
@@ -2160,7 +2160,7 @@ export default function BookIssuesReturnsView({
 
                             {patronHistory.length === 0 ? (
                               <div className="px-3 py-2.5 text-[11px] text-slate-500">
-                                No previous or active book records found for this borrower.
+                                No books currently carried by this borrower.
                               </div>
                             ) : (
                               <div className="max-h-40 overflow-y-auto divide-y divide-slate-200/70">
