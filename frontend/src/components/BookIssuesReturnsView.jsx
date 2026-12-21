@@ -1483,9 +1483,15 @@ export default function BookIssuesReturnsView({
   const bulkStudentCount = bulkCircData.length - bulkFacultyCount;
 
   // ==================== STATS CALCULATION ====================
-  const totalBooksCount = books.length;
-  const totalCopiesCount = books.reduce((sum, b) => sum + getBookTotalCount(b), 0);
-  const totalAvailableCopies = books.reduce((sum, b) => sum + getBookAvailableCount(b), 0);
+  const scopedBooks = useMemo(() => {
+    if (!isSuperadmin && effectiveLibraryId) {
+      return books.filter(b => String(b?.library_id?._id || b?.library_id?.id || b?.library_id || '') === String(effectiveLibraryId));
+    }
+    return books;
+  }, [books, isSuperadmin, effectiveLibraryId]);
+  const totalBooksCount = scopedBooks.length;
+  const totalCopiesCount = scopedBooks.reduce((sum, b) => sum + getBookTotalCount(b), 0);
+  const totalAvailableCopies = scopedBooks.reduce((sum, b) => sum + getBookAvailableCount(b), 0);
 
   // Computed Loans categories
   const activeLoans = useMemo(() => loans.filter(isActiveLoan), [loans]);
@@ -1592,9 +1598,18 @@ export default function BookIssuesReturnsView({
   const [loanDateFrom, setLoanDateFrom] = useState('');
   const [loanDateTo, setLoanDateTo] = useState('');
   const activeMemberTypeFilter = lockedMemberType || memberTypeFilter;
+  const libraryScopedLoans = useMemo(() => {
+    if (!isSuperadmin && effectiveLibraryId) {
+      return loans.filter(l => {
+        const lLibId = String(l?.library_id?._id || l?.library_id?.id || l?.library_id || '');
+        return !lLibId || lLibId === String(effectiveLibraryId);
+      });
+    }
+    return loans;
+  }, [loans, isSuperadmin, effectiveLibraryId]);
   const memberFilteredLoans = useMemo(
-    () => activeMemberTypeFilter === 'all' ? loans : loans.filter(loan => getPatronType(loan) === activeMemberTypeFilter),
-    [loans, activeMemberTypeFilter]
+    () => activeMemberTypeFilter === 'all' ? libraryScopedLoans : libraryScopedLoans.filter(loan => getPatronType(loan) === activeMemberTypeFilter),
+    [libraryScopedLoans, activeMemberTypeFilter]
   );
   const memberFilteredActiveLoans = useMemo(() => memberFilteredLoans.filter(isActiveLoan), [memberFilteredLoans]);
   const memberFilteredOverdueLoans = useMemo(
