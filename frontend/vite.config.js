@@ -39,9 +39,11 @@ function legacyCssFallbackPlugin() {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const backendUrl = env.VITE_BACKEND_URL || `http://127.0.0.1:${env.PORT || 5000}`
+  const base = env.VITE_BASE_PATH || '/library/'
+  const basePrefix = base.replace(/\/+$/, '')
 
   return {
-    base: env.VITE_BASE_PATH || '/library/',
+    base,
     plugins: [react(), legacyCssFallbackPlugin()],
     build: {
       target: ['chrome80', 'edge80', 'firefox78', 'safari13', 'es2018'],
@@ -51,6 +53,13 @@ export default defineConfig(({ mode }) => {
       port: Number(env.VITE_PORT) || 5180,
       host: true,
       proxy: {
+        ...(basePrefix ? {
+          [`${basePrefix}/api`]: {
+            target: backendUrl,
+            changeOrigin: true,
+            rewrite: (path) => path.slice(basePrefix.length)
+          }
+        } : {}),
         '/api': {
           target: backendUrl,
           changeOrigin: true

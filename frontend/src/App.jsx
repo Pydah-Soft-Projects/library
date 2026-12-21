@@ -679,6 +679,19 @@ export default function App() {
         .then(data => {
           if (!data.valid) {
             handleLogout(false);
+          } else {
+            fetch(apiUrl('/api/auth/me'), {
+              headers: { 'Authorization': `Bearer ${token}` }
+            })
+              .then(r => r.ok ? r.json() : null)
+              .then(meData => {
+                if (meData?.user) {
+                  setCurrentUser(meData.user);
+                  setCurrentRole(meData.user.role || 'Superadmin');
+                  try { localStorage.setItem('lm_jwt_user', JSON.stringify(meData.user)); } catch {}
+                }
+              })
+              .catch(() => {});
           }
         })
         .catch(() => {
@@ -1791,6 +1804,7 @@ export default function App() {
             <BookIssuesReturnsView
               books={books}
               loans={loans}
+              fines={fines}
               students={students}
               auditLogs={auditLogs}
               systemSettings={systemSettings}

@@ -109,6 +109,7 @@ function PatronPhoto({ student, size = 'md', className = '' }) {
 export default function BookIssuesReturnsView({
   books = [],
   loans = [],
+  fines = [],
   students = [],
   auditLogs = [],
   systemSettings = {},
@@ -281,8 +282,14 @@ export default function BookIssuesReturnsView({
 
   // ==================== ISSUE DESK STATE ====================
   const availableBooks = useMemo(
-    () => books.filter(b => getBookAvailableCount(b) > 0),
-    [books]
+    () => books.filter(b => {
+      const bookLibId = String(b?.library_id?._id || b?.library_id?.id || b?.library_id || '');
+      if (!isSuperadmin && effectiveLibraryId && bookLibId !== String(effectiveLibraryId)) {
+        return false;
+      }
+      return getBookAvailableCount(b) > 0;
+    }),
+    [books, isSuperadmin, effectiveLibraryId]
   );
   
   // Selected Books to Issue (Multiple Books Supported)
@@ -2058,6 +2065,157 @@ export default function BookIssuesReturnsView({
                         </div>
                       )}
 
+                      {selectedPatron && (() => {
+                        const targetPid = normalizePatronId(
+                          memberType === 'faculty'
+                            ? selectedPatron.emp_no
+                            : (selectedPatron.pin_no || selectedPatron.rollNo),
+                          memberType
+                        );
+                        const formatLoanDate = (raw, fallback) => {
+                          if (fallback) return fallback;
+                          if (!raw) return '—';
+                          const d = new Date(raw);
+                          return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+                        };
+                        const patronHistory = (Array.isArray(loans) ? loans : [])
+                          .filter(l => {
+                            if (!l) return false;
+                            const lpType = getPatronType(l);
+                            if (lpType !== memberType) return false;
+                            return normalizePatronId(l.patronId || l.patron_id, memberType) === targetPid;
+                          })
+                          .sort((a, b) => new Date(b.issue_date || b.issueDate || b.created_at || 0) - new Date(a.issue_date || a.issueDate || a.created_at || 0))
+                          .map(loan => {
+                            const returned = !isActiveLoan(loan);
+                            const loanId = String(loan._id || loan.id || '');
+                            const dueRaw = loan.due_date || loan.dueDate;
+                            const dueDateObj = dueRaw ? new Date(dueRaw) : null;
+                            const isOverdue = !returned && dueDateObj && !Number.isNaN(dueDateObj.getTime()) && dueDateObj < new Date();
+                            const overdueDaysForLoan = isOverdue
+                              ? Math.max(0, Math.ceil((Date.now() - dueDateObj.getTime()) / (1000 * 60 * 60 * 24)))
+                              : 0;
+                            const liveFine = overdueDaysForLoan * dailyFineRate;
+
+                            const matchedFine = (Array.isArray(fines) ? fines : []).find(f =>
+                              f && (
+                                (loanId && String(f.loan_id?._id || f.loan_id || '') === loanId) ||
+                                (normalizePatronId(f.patronId || f.patron_id, memberType) === targetPid &&
+                                 String(f.book_title || f.bookTitle || '').trim().toLowerCase() === String(loan.bookTitle || loan.book_title || '').trim().toLowerCase())
+                              )
+                            );
+
+                            let fineAmount = 0;
+                            let fineStatus = 'None';
+                            if (matchedFine) {
+                              fineAmount = Number(matchedFine.amount || 0);
+                              fineStatus = matchedFine.status || 'Unpaid';
+                              if (fineStatus !== 'Paid' && !returned && liveFine > fineAmount) {
+                                fineAmount = liveFine;
+                              }
+                            } else if (!returned && liveFine > 0) {
+                              fineAmount = liveFine;
+                              fineStatus = 'Unpaid';
+                            } else if (Number(loan.fineAmount || loan.fine || 0) > 0) {
+                              fineAmount = Number(loan.fineAmount || loan.fine || 0);
+                              fineStatus = loan.fineStatus || (returned ? 'Paid' : 'Unpaid');
+                            }
+
+                            return {
+                              id: loanId || `${loan.accession || loan.bookNumber}-${loan.issue_date || loan.issueDate}`,
+                              title: loan.bookTitle || loan.book_title || 'Untitled Book',
+                              bookNo: loan.accession || loan.bookNumber || loan.book_barcode || loan.barcode || '—',
+                              issueDate: formatLoanDate(loan.issue_date || loan.issueDate || loan.created_at, loan.issueDateFormatted || loan.issue_date_formatted),
+                              dueDate: formatLoanDate(dueRaw, loan.dueDateFormatted || loan.due_date_formatted),
+                              returnDate: returned ? getFormattedReturnDate(loan) : null,
+                              returned,
+                              isOverdue,
+                              overdueDaysForLoan,
+                              fineAmount,
+                              fineStatus
+                            };
+                          });
+
+                        const totalUnpaidFine = patronHistory
+                          .filter(item => item.fineAmount > 0 && item.fineStatus !== 'Paid' && item.fineStatus !== 'Waived')
+                          .reduce((sum, item) => sum + item.fineAmount, 0);
+
+                        return (
+                          <div className="border border-slate-200 rounded-xl bg-slate-50/70 overflow-hidden">
+                            <div className="px-3 py-2 bg-white border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+                              <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                                <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+                                <span>Recent &amp; Past Books Taken ({patronHistory.length})</span>
+                              </span>
+                              {totalUnpaidFine > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                  Pending Fine: ₹{totalUnpaidFine.toFixed(0)}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  No Pending Fines
+                                </span>
+                              )}
+                            </div>
+
+                            {patronHistory.length === 0 ? (
+                              <div className="px-3 py-2.5 text-[11px] text-slate-500">
+                                No previous or active book records found for this borrower.
+                              </div>
+                            ) : (
+                              <div className="max-h-40 overflow-y-auto divide-y divide-slate-200/70">
+                                {patronHistory.map(item => (
+                                  <div key={item.id} className="px-3 py-2 bg-white/80 flex items-center justify-between gap-3 text-xs">
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-slate-900 truncate">
+                                        {item.title}{' '}
+                                        <span className="font-mono text-[11px] text-blue-700 font-normal">#{item.bookNo}</span>
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap mt-0.5">
+                                        <span>Issued: {item.issueDate}</span>
+                                        <span>•</span>
+                                        <span>Due: {item.dueDate}</span>
+                                        {item.returned && item.returnDate && (
+                                          <>
+                                            <span>•</span>
+                                            <span className="text-emerald-700 font-medium">Returned: {item.returnDate}</span>
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {item.fineAmount > 0 && (
+                                        <span
+                                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                                            item.fineStatus === 'Paid' || item.fineStatus === 'Waived'
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                                          }`}
+                                        >
+                                          Fine: ₹{item.fineAmount.toFixed(0)} ({item.fineStatus})
+                                        </span>
+                                      )}
+                                      <span
+                                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                                          item.returned
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : item.isOverdue
+                                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                              : 'bg-blue-50 text-blue-700 border-blue-200'
+                                        }`}
+                                      >
+                                        {item.returned ? 'Returned' : item.isOverdue ? `Overdue (${item.overdueDaysForLoan}d)` : 'Carrying'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {directorySearchError && <p className="text-xs text-rose-600">{directorySearchError}</p>}
 
                       {isDropdownOpen && !selectedPatron && (directoryResults.length > 0 || (!isSearchingDirectory && patronSearchInput.trim().length >= 2 && !directorySearchError)) && (
@@ -2104,6 +2262,7 @@ export default function BookIssuesReturnsView({
                           )}
                         </div>
                       )}
+
                     </div>
 
                     {/* STEP 2: SEARCH BY BOOK NUMBER OR TITLE & SELECT MULTIPLE BOOKS */}
@@ -2276,6 +2435,7 @@ export default function BookIssuesReturnsView({
                           No books selected yet. Enter one book number above and select that individual copy to issue.
                         </div>
                       )}
+
                     </div>
 
                     {/* STEP 3: BORROWING WINDOW - FOLLOWS SETTINGS GUIDELINES */}
