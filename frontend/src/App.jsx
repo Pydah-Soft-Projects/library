@@ -1786,6 +1786,7 @@ export default function App() {
               books={books}
               loans={loans}
               libraries={libraries}
+              currentUser={currentUser}
               onRefresh={refreshBooksAndLoans}
               onUpdateBook={handleUpdateBook}
               onDeleteBook={handleDeleteBook}

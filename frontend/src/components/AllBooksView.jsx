@@ -19,6 +19,7 @@ export default function AllBooksView({
   books = [],
   loans = [],
   libraries = [],
+  currentUser = null,
   onUpdateBook,
   onDeleteBook,
   onSelectIssue,
@@ -26,8 +27,18 @@ export default function AllBooksView({
   onNavigate,
   onToast
 }) {
+  const isSuperadmin = (currentUser?.role || '').toLowerCase() === 'superadmin';
+  const lockedLibraryId = !isSuperadmin && currentUser?.library_id ? String(currentUser.library_id) : '';
+
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedLibrary, setSelectedLibrary] = useState('All');
+  const [selectedLibrary, setSelectedLibrary] = useState(() => lockedLibraryId || 'All');
+  const effectiveLibrary = lockedLibraryId || selectedLibrary;
+
+  useEffect(() => {
+    if (lockedLibraryId) {
+      setSelectedLibrary(lockedLibraryId);
+    }
+  }, [lockedLibraryId]);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [activeTab, setActiveTab] = useState('available'); // 'available' | 'total' | 'issued'
   const [viewMode, setViewMode] = useState('table'); // 'table' | 'grid'
@@ -84,9 +95,9 @@ export default function AllBooksView({
     String(book?.library_id?._id || book?.library_id?.id || book?.library_id || '').trim();
 
   const matchesSelectedLibrary = (book) => {
-    if (selectedLibrary === 'All') return true;
-    if (getBookLibraryId(book) === selectedLibrary) return true;
-    const selectedLibObj = libraryOptions.find(l => l.id === selectedLibrary);
+    if (effectiveLibrary === 'All') return true;
+    if (getBookLibraryId(book) === effectiveLibrary) return true;
+    const selectedLibObj = libraryOptions.find(l => l.id === effectiveLibrary);
     if (selectedLibObj) {
       const bCode = String(book?.library_code || '').trim().toUpperCase();
       const bName = String(book?.library_name || '').trim().toLowerCase();
@@ -98,14 +109,14 @@ export default function AllBooksView({
 
   const libraryScopedBooks = useMemo(
     () => books.filter(matchesSelectedLibrary),
-    [books, selectedLibrary]
+    [books, effectiveLibrary]
   );
 
   const [dynamicCategories, setDynamicCategories] = useState(['All']);
 
   useEffect(() => {
     try {
-      const saved = selectedLibrary === 'All' ? localStorage.getItem('lm_categories') : null;
+      const saved = effectiveLibrary === 'All' ? localStorage.getItem('lm_categories') : null;
       const savedList = saved ? JSON.parse(saved).map(c => typeof c === 'string' ? c : c.name) : [];
       const bookCats = libraryScopedBooks.map(b => b.category).filter(Boolean);
       const uniqueCats = ['All', ...new Set([...savedList, ...bookCats])];
@@ -121,7 +132,7 @@ export default function AllBooksView({
         setSelectedCategory('All');
       }
     }
-  }, [libraryScopedBooks, selectedLibrary]);
+  }, [libraryScopedBooks, effectiveLibrary]);
 
   // Fast single-pass summary calculation with useMemo (scoped to selected library)
   const { totalCopies, availableCopies } = useMemo(() => {
@@ -177,7 +188,7 @@ export default function AllBooksView({
       .filter(item => item.matches)
       .sort((a, b) => a.rank - b.rank || a.index - b.index)
       .map(item => item.book);
-  }, [books, selectedLibrary, selectedCategory, searchTerm]);
+  }, [books, effectiveLibrary, selectedCategory, searchTerm]);
 
   // Flat list of available copies (only computed when activeTab === 'available' for fast loading)
   const availableCopiesList = useMemo(() => {
@@ -275,7 +286,7 @@ export default function AllBooksView({
       .sort((a, b) => a.rank - b.rank ||
         String(a.item.accession).localeCompare(String(b.item.accession), undefined, { numeric: true }))
       .map(entry => entry.item);
-  }, [books, selectedLibrary, selectedCategory, searchTerm, activeTab]);
+  }, [books, effectiveLibrary, selectedCategory, searchTerm, activeTab]);
 
   const filteredIssuedLoans = useMemo(() => {
     const q = searchTerm.toLowerCase().trim();
@@ -285,7 +296,7 @@ export default function AllBooksView({
       ) || books.find(book =>
         String(book.title || '').trim().toLowerCase() === String(loan.bookTitle || loan.book_title || '').trim().toLowerCase()
       );
-      const matchesLibrary = selectedLibrary === 'All' || getBookLibraryId(linkedBook) === selectedLibrary || String(loan.library_id || '') === selectedLibrary;
+      const matchesLibrary = effectiveLibrary === 'All' || getBookLibraryId(linkedBook) === effectiveLibrary || String(loan.library_id || '') === effectiveLibrary;
       const matchesCategory = selectedCategory === 'All' || (linkedBook?.category || 'General') === selectedCategory;
       const codeValues = [loan.accession, loan.bookBarcode, loan.book_barcode];
       const textValues = [
@@ -310,7 +321,7 @@ export default function AllBooksView({
       .filter(item => item.matches)
       .sort((a, b) => a.rank - b.rank || a.index - b.index)
       .map(item => item.loan);
-  }, [activeLoans, books, searchTerm, selectedLibrary, selectedCategory]);
+  }, [activeLoans, books, searchTerm, effectiveLibrary, selectedCategory]);
 
   // Dynamic Pagination Calculations
   const currentItemsCount = activeTab === 'available'
@@ -414,19 +425,33 @@ export default function AllBooksView({
             {/* Library Dropdown Filter */}
             <div className="flex items-center gap-1.5 text-xs text-zinc-500">
               <span className="hidden sm:inline">Library:</span>
-              <select
-                value={selectedLibrary}
-                onChange={(e) => setSelectedLibrary(e.target.value)}
-                className="px-2.5 py-1.5 border border-zinc-200 rounded-lg text-xs font-semibold text-zinc-800 bg-white focus:outline-none focus:border-blue-600 cursor-pointer max-w-[220px]"
-                title="Filter by library"
-              >
-                <option value="All">All Libraries</option>
-                {libraryOptions.map(lib => (
-                  <option key={lib.id} value={lib.id}>
-                    {lib.code ? `${lib.name} (${lib.code})` : lib.name}
-                  </option>
-                ))}
-              </select>
+              {lockedLibraryId ? (
+                <span
+                  className="px-2.5 py-1.5 border border-blue-200 rounded-lg text-xs font-semibold text-blue-800 bg-blue-50/70 max-w-[220px] truncate"
+                  title="Restricted to your assigned library"
+                >
+                  {(() => {
+                    const lib = libraryOptions.find(l => l.id === lockedLibraryId);
+                    if (lib) return lib.code ? `${lib.name} (${lib.code})` : lib.name;
+                    if (currentUser?.library_name) return currentUser.library_code ? `${currentUser.library_name} (${currentUser.library_code})` : currentUser.library_name;
+                    return 'Assigned Library';
+                  })()}
+                </span>
+              ) : (
+                <select
+                  value={selectedLibrary}
+                  onChange={(e) => setSelectedLibrary(e.target.value)}
+                  className="px-2.5 py-1.5 border border-zinc-200 rounded-lg text-xs font-semibold text-zinc-800 bg-white focus:outline-none focus:border-blue-600 cursor-pointer max-w-[220px]"
+                  title="Filter by library"
+                >
+                  <option value="All">All Libraries</option>
+                  {libraryOptions.map(lib => (
+                    <option key={lib.id} value={lib.id}>
+                      {lib.code ? `${lib.name} (${lib.code})` : lib.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {/* Category Dropdown Filter */}
@@ -503,7 +528,7 @@ export default function AllBooksView({
           <div className="py-16 text-center border-t border-b border-zinc-200">
             <p className="text-xs text-zinc-500">No available copies currently match your search or filter.</p>
             <button
-              onClick={() => { setSearchTerm(''); setSelectedLibrary('All'); setSelectedCategory('All'); }}
+              onClick={() => { setSearchTerm(''); setSelectedLibrary(lockedLibraryId || 'All'); setSelectedCategory('All'); }}
               className="mt-2 text-xs font-medium text-zinc-900 underline"
             >
               Clear Filters
@@ -629,7 +654,7 @@ export default function AllBooksView({
           <div className="py-16 text-center border-t border-b border-zinc-200">
             <p className="text-xs text-zinc-500">No issued books currently match your search or filter.</p>
             <button
-              onClick={() => { setSearchTerm(''); setSelectedLibrary('All'); setSelectedCategory('All'); }}
+              onClick={() => { setSearchTerm(''); setSelectedLibrary(lockedLibraryId || 'All'); setSelectedCategory('All'); }}
               className="mt-2 text-xs font-medium text-zinc-900 underline"
             >
               Clear Filters
@@ -689,7 +714,7 @@ export default function AllBooksView({
           <div className="py-16 text-center border-t border-b border-zinc-200">
             <p className="text-xs text-zinc-500">No books found matching your search or filters.</p>
             <button
-              onClick={() => { setSearchTerm(''); setSelectedLibrary('All'); setSelectedCategory('All'); }}
+              onClick={() => { setSearchTerm(''); setSelectedLibrary(lockedLibraryId || 'All'); setSelectedCategory('All'); }}
               className="mt-2 text-xs font-medium text-zinc-900 underline"
             >
               Clear Filters
