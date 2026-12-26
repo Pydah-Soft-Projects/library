@@ -15,6 +15,7 @@ export default function TopBar({
   const tabTitles = {
     // 6 Primary Sidebar Pages
     dashboard: { title: 'Dashboard', subtitle: 'Central campus library metrics, active circulations & recent activity' },
+    opac: { title: 'OPAC (Online Public Access Catalog)', subtitle: 'Search by book title or author to check live shelf availability' },
     book_creation: { title: 'Book Creation', subtitle: 'Accession new volumes with auto/manual IDs, shelf racks & copies' },
     all_books: { title: 'All Books Catalog', subtitle: 'Browse, search, edit, and inspect physical library collection' },
     book_issues_returns: { title: 'Book Issues & Returns', subtitle: 'Circulation desk: issue books, return volumes, and calculate fines' },

@@ -14,6 +14,7 @@ import {
   ChevronDown,
   Tag,
   BarChart3,
+  Search,
   LogOut 
 } from 'lucide-react';
 
@@ -58,6 +59,11 @@ export default function Sidebar({
           id: 'dashboard', 
           label: 'Dashboard', 
           icon: LayoutGrid
+        },
+        {
+          id: 'opac',
+          label: 'OPAC',
+          icon: Search
         }
       ]
     },
@@ -173,11 +179,14 @@ export default function Sidebar({
                        (currentUser?.role || '').toLowerCase() === 'superadmin';
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings']
+    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings']
     : (() => {
         const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
           ? [...currentUser.permissions]
           : [...(activeRoleObj?.page_privileges || ['dashboard', 'all_books'])];
+        if (!base.includes('opac')) {
+          base.push('opac');
+        }
         if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
           base.push('students');
         }
