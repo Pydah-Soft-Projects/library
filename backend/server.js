@@ -241,60 +241,6 @@ app.get('/api/reports/naac', async (req, res) => {
   }
 });
 
-// 10. Nightly Automated Overdue & Fine Accrual Cron (Queries MongoDB Atlas)
-setInterval(async () => {
-  try {
-    const now = new Date();
-    const settings = await Setting.findOne({ key: 'system_settings' }).lean();
-    const fineRate = settings?.daily_fine_rate || 5.0;
-
-    const overdueLoans = await Loan.find({
-      status: 'Borrowed',
-      due_date: { $lt: now }
-    });
-
-    for (const record of overdueLoans) {
-      record.status = 'Overdue';
-      await record.save();
-
-      const daysOverdue = Math.ceil((now - new Date(record.due_date)) / (1000 * 60 * 60 * 24));
-      const fineAmount = daysOverdue * fineRate;
-
-      await Fine.findOneAndUpdate(
-        { loan_id: record._id },
-        {
-          $set: {
-            loan_id: record._id,
-            user_id: record.user_id,
-            patron_id: record.patron_id,
-            patron_name: record.patron_name,
-            book_title: record.book_title,
-            amount: fineAmount,
-            status: 'Unpaid'
-          }
-        },
-        { upsert: true, new: true }
-      );
-
-      // Freeze user if overdue
-      if (record.user_id) {
-        await User.findByIdAndUpdate(record.user_id, { status: 'Frozen' });
-      }
-    }
-
-    if (overdueLoans.length > 0) {
-      await logAudit({
-        actor_id: 'SYSTEM_CRON',
-        action_key: 'cron.overdue_scan',
-        target_resource: 'CIRCULATION',
-        payload: { transitions: overdueLoans.length }
-      });
-    }
-  } catch (err) {
-    console.error('Error running automated overdue cron:', err.message);
-  }
-}, 60000);
-
 // 11. Users & Patrons Directory (Live from MongoDB Atlas)
 app.get('/api/users', async (req, res) => {
   try {
