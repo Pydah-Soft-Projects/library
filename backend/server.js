@@ -19,6 +19,7 @@ const hrmsController = require('./src/controllers/hrmsController');
 const sdmsController = require('./src/controllers/sdmsController');
 const settingsController = require('./src/controllers/settingsController');
 const libraryController = require('./src/controllers/libraryController');
+const projectBookController = require('./src/controllers/projectBookController');
 const { getHrmsConnection } = require('./src/services/hrmsService');
 const { getPool } = require('./src/services/sdmsService');
 const { getAuditLogs, logAudit } = require('./src/services/auditService');
@@ -139,6 +140,12 @@ app.get('/api/categories', bookController.getCategories);
 app.post('/api/categories', bookController.createCategory);
 app.put('/api/categories/:id', bookController.updateCategory);
 app.delete('/api/categories/:id', bookController.deleteCategory);
+
+// 3b. Project Books (M.Pharmacy 4-1 / 4-2 & PharmD 5th Year)
+app.get('/api/project-books', projectBookController.getProjectBooks);
+app.post('/api/project-books', projectBookController.createProjectBook);
+app.put('/api/project-books/:id', projectBookController.updateProjectBook);
+app.delete('/api/project-books/:id', projectBookController.deleteProjectBook);
 
 // 4. Circulation Engine Routes (Dynamic Loans & Reservations in MongoDB)
 app.post('/api/circulation/issue', circulationController.issueBook);

@@ -18,6 +18,7 @@ export default function TopBar({
     opac: { title: 'OPAC (Online Public Access Catalog)', subtitle: 'Search by book title or author to check live shelf availability' },
     book_creation: { title: 'Book Creation', subtitle: 'Accession new volumes with auto/manual IDs, shelf racks & copies' },
     all_books: { title: 'All Books Catalog', subtitle: 'Browse, search, edit, and inspect physical library collection' },
+    project_books: { title: 'Project Books', subtitle: 'Manage department-scoped student project books' },
     book_issues_returns: { title: 'Book Issues & Returns', subtitle: 'Circulation desk: issue books, return volumes, and calculate fines' },
     student_issues_returns: { title: 'Student Book Issues & Returns', subtitle: 'Issue and return library books strictly for SDMS students' },
     staff_issues_returns: { title: 'Staff Book Issues & Returns', subtitle: 'Issue and return library books strictly for HRMS staff' },

@@ -9,6 +9,7 @@ import JwtModal from './components/JwtModal';
 // 6 Core Minimalist Page Views
 import DashboardView from './components/DashboardView';
 import OpacView from './components/OpacView';
+import ProjectBooksView from './components/ProjectBooksView';
 import BookCreationView from './components/BookCreationView';
 import AllBooksView from './components/AllBooksView';
 import BookIssuesReturnsView from './components/BookIssuesReturnsView';
@@ -102,7 +103,7 @@ export default function App() {
     return 'Superadmin';
   });
 
-  const VALID_TABS = ['dashboard', 'opac', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings'];
+  const VALID_TABS = ['dashboard', 'opac', 'book_creation', 'all_books', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings'];
 
   const getCleanPath = (pathname) => {
     const stripped = stripBasePath(pathname);
@@ -754,13 +755,16 @@ export default function App() {
   );
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings']
+    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings']
     : (() => {
         const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
           ? [...currentUser.permissions]
           : [...(matchedRole?.page_privileges || matchedRole?.permissions || ['dashboard', 'all_books'])];
         if (!base.includes('opac')) {
           base.push('opac');
+        }
+        if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('project_books')) {
+          base.push('project_books');
         }
         if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
           base.push('students');
@@ -1860,6 +1864,15 @@ export default function App() {
               books={books}
               libraries={libraries}
               currentUser={currentUser}
+            />
+          )}
+
+          {/* 4e. Project Books (M.Pharmacy 4-1 / 4-2 & PharmD 5th Year) */}
+          {hasPagePrivilege('project_books') && currentTab === 'project_books' && (
+            <ProjectBooksView
+              currentUser={currentUser}
+              libraries={libraries}
+              onToast={addToast}
             />
           )}
 
