@@ -19,6 +19,7 @@ const hrmsController = require('./src/controllers/hrmsController');
 const sdmsController = require('./src/controllers/sdmsController');
 const settingsController = require('./src/controllers/settingsController');
 const libraryController = require('./src/controllers/libraryController');
+const vendorController = require('./src/controllers/vendorController');
 const { getHrmsConnection } = require('./src/services/hrmsService');
 const { getPool } = require('./src/services/sdmsService');
 const { getAuditLogs, logAudit } = require('./src/services/auditService');
@@ -139,6 +140,14 @@ app.get('/api/categories', bookController.getCategories);
 app.post('/api/categories', bookController.createCategory);
 app.put('/api/categories/:id', bookController.updateCategory);
 app.delete('/api/categories/:id', bookController.deleteCategory);
+
+// 3c. Vendor Management
+app.get('/api/vendors', vendorController.getVendors);
+app.post('/api/vendors', vendorController.createVendor);
+app.put('/api/vendors/:id', vendorController.updateVendor);
+app.delete('/api/vendors/:id', vendorController.deleteVendor);
+app.post('/api/vendors/:id/purchases', vendorController.addVendorPurchase);
+app.delete('/api/vendors/:id/purchases/:purchaseId', vendorController.deleteVendorPurchase);
 
 // 4. Circulation Engine Routes (Dynamic Loans & Reservations in MongoDB)
 app.post('/api/circulation/issue', circulationController.issueBook);

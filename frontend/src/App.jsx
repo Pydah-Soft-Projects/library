@@ -13,6 +13,7 @@ import AllBooksView from './components/AllBooksView';
 import BookIssuesReturnsView from './components/BookIssuesReturnsView';
 import StudentsDirectoryView from './components/StudentsDirectoryView';
 import ReportsView from './components/ReportsView';
+import VendorManagementView from './components/VendorManagementView';
 import UserManagementView from './components/UserManagementView';
 import LibraryCreationMappingView from './components/LibraryCreationMappingView';
 import SettingsView from './components/SettingsView';
@@ -101,7 +102,7 @@ export default function App() {
     return 'Superadmin';
   });
 
-  const VALID_TABS = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings'];
+  const VALID_TABS = ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'vendor_management', 'user_management', 'library_management', 'settings'];
 
   const getCleanPath = (pathname) => {
     const stripped = stripBasePath(pathname);
@@ -753,7 +754,7 @@ export default function App() {
   );
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings']
+    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'vendor_management', 'user_management', 'library_management', 'settings']
     : (() => {
         const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
           ? [...currentUser.permissions]
@@ -763,6 +764,9 @@ export default function App() {
         }
         if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
           base.push('reports');
+        }
+        if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('vendor_management')) {
+          base.push('vendor_management');
         }
         return base;
       })();
@@ -1847,6 +1851,15 @@ export default function App() {
               fines={fines}
               libraries={libraries}
               currentUser={currentUser}
+            />
+          )}
+
+          {/* 4d. Vendor Management */}
+          {hasPagePrivilege('vendor_management') && currentTab === 'vendor_management' && (
+            <VendorManagementView
+              currentUser={currentUser}
+              libraries={libraries}
+              onToast={addToast}
             />
           )}
 

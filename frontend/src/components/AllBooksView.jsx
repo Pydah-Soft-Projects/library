@@ -147,6 +147,18 @@ export default function AllBooksView({
     return { totalCopies: tot, availableCopies: avail };
   }, [libraryScopedBooks]);
 
+  const libraryScopedIssuedCount = useMemo(() => {
+    return activeLoans.filter(loan => {
+      if (effectiveLibrary === 'All') return true;
+      const linkedBook = books.find(book =>
+        String(book.id || book._id || '') === String(loan.bookId || loan.book_id || '')
+      ) || books.find(book =>
+        String(book.title || '').trim().toLowerCase() === String(loan.bookTitle || loan.book_title || '').trim().toLowerCase()
+      );
+      return getBookLibraryId(linkedBook) === effectiveLibrary || String(loan.library_id || '') === effectiveLibrary;
+    }).length;
+  }, [activeLoans, books, effectiveLibrary]);
+
   const formatAccessionRange = (acc) => {
     if (!acc) return '—';
     const str = String(acc).trim();
@@ -365,6 +377,60 @@ export default function AllBooksView({
           <Plus className="w-3.5 h-3.5" />
           <span>Create Book</span>
         </button>
+      </div>
+
+      {/* KPI Cards: Total Books, Issued Books, Available Copies */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div
+          onClick={() => handleTabChange('total')}
+          className={`bg-white border rounded-2xl p-4 shadow-xs cursor-pointer transition-all ${
+            activeTab === 'total'
+              ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/30'
+              : 'border-blue-200/80 hover:border-blue-300'
+          }`}
+        >
+          <div className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider">Total Books</div>
+          <div className="text-2xl font-black text-blue-950 mt-1">
+            {totalCopies.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Books</span>
+          </div>
+          <div className="text-[10px] text-blue-600/80 font-medium mt-0.5">
+            {libraryScopedBooks.length.toLocaleString()} unique titles registered
+          </div>
+        </div>
+
+        <div
+          onClick={() => handleTabChange('issued')}
+          className={`bg-white border rounded-2xl p-4 shadow-xs cursor-pointer transition-all ${
+            activeTab === 'issued'
+              ? 'border-amber-500 ring-2 ring-amber-500/20 bg-amber-50/30'
+              : 'border-amber-200/80 hover:border-amber-300'
+          }`}
+        >
+          <div className="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Issued Books</div>
+          <div className="text-2xl font-black text-amber-800 mt-1">
+            {libraryScopedIssuedCount.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Issued</span>
+          </div>
+          <div className="text-[10px] text-amber-600 font-medium mt-0.5">
+            Currently borrowed by students &amp; staff
+          </div>
+        </div>
+
+        <div
+          onClick={() => handleTabChange('available')}
+          className={`bg-white border rounded-2xl p-4 shadow-xs cursor-pointer transition-all ${
+            activeTab === 'available'
+              ? 'border-emerald-500 ring-2 ring-emerald-500/20 bg-emerald-50/30'
+              : 'border-emerald-200/80 hover:border-emerald-300'
+          }`}
+        >
+          <div className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Available Copies</div>
+          <div className="text-2xl font-black text-emerald-800 mt-1">
+            {availableCopies.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Copies</span>
+          </div>
+          <div className="text-[10px] text-emerald-600 font-medium mt-0.5">
+            Ready on shelf for checkout
+          </div>
+        </div>
       </div>
 
       {/* Inventory tabs */}

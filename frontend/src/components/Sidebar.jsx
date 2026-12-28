@@ -14,6 +14,7 @@ import {
   ChevronDown,
   Tag,
   BarChart3,
+  Store,
   LogOut 
 } from 'lucide-react';
 
@@ -117,6 +118,11 @@ export default function Sidebar({
           id: 'reports',
           label: 'Reports',
           icon: BarChart3
+        },
+        {
+          id: 'vendor_management',
+          label: 'Vendor Management',
+          icon: Store
         }
       ]
     },
@@ -173,7 +179,7 @@ export default function Sidebar({
                        (currentUser?.role || '').toLowerCase() === 'superadmin';
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'user_management', 'library_management', 'settings']
+    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'vendor_management', 'user_management', 'library_management', 'settings']
     : (() => {
         const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
           ? [...currentUser.permissions]
@@ -183,6 +189,9 @@ export default function Sidebar({
         }
         if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
           base.push('reports');
+        }
+        if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('vendor_management')) {
+          base.push('vendor_management');
         }
         return base;
       })();

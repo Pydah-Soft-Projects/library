@@ -15,6 +15,7 @@ const PAGE_PRIVILEGES = [
   { id: 'book_issues_returns', name: 'Issues & Returns', description: 'Issue 30-day loans, return books, and manage fines' },
   { id: 'students', name: 'Students', description: 'College-scoped live SDMS student directory' },
   { id: 'reports', name: 'Reports', description: 'Total books, books taken by students, and return reports' },
+  { id: 'vendor_management', name: 'Vendor Management', description: 'Manage vendors, purchased products, and procurement costs' },
   { id: 'user_management', name: 'User Management', description: 'HRMS employee directory, role assignments & page permissions' },
   { id: 'settings', name: 'Settings', description: 'Library lending policies, fine tariffs, and system settings' }
 ];

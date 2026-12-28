@@ -22,6 +22,7 @@ export default function TopBar({
     staff_issues_returns: { title: 'Staff Book Issues & Returns', subtitle: 'Issue and return library books strictly for HRMS staff' },
     students: { title: 'Students', subtitle: 'College-scoped live SDMS student directory' },
     reports: { title: 'Library Reports', subtitle: 'Total books, books taken by students, and return analytics' },
+    vendor_management: { title: 'Vendor Management', subtitle: 'Manage vendors, purchased products, and procurement costs' },
     user_management: { title: 'User Management', subtitle: 'Registered student patrons, hold states, and staff role permissions' },
     library_management: { title: 'Library Creation & Mapping', subtitle: 'Create libraries and map them to available SDMS colleges & staff' },
     settings: { title: 'Settings', subtitle: 'Circulation policies, fine tariffs, institutional profile & system status' },
