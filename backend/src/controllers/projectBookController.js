@@ -21,7 +21,7 @@ async function resolveLibrary(libraryId) {
 
 async function getProjectBooks(req, res) {
   try {
-    const { library_id, course, year_sem, q } = req.query || {};
+    const { library_id, course, year_sem, academic_year, q } = req.query || {};
     const query = {};
     const effectiveLibId = library_id || req.user?.library_id || null;
     const resolvedLib = await resolveLibrary(effectiveLibId);
@@ -42,6 +42,9 @@ async function getProjectBooks(req, res) {
 
     if (year_sem && String(year_sem).trim()) {
       query.year_sem = String(year_sem).trim();
+    }
+    if (academic_year && String(academic_year).trim()) {
+      query.academic_year = String(academic_year).trim();
     }
     if (q && String(q).trim()) {
       const rx = new RegExp(String(q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -72,7 +75,7 @@ async function getProjectBooks(req, res) {
 
 async function createProjectBook(req, res) {
   try {
-    const { course, year_sem, student_id, student_name, title, guide_name, fee, library_id } = req.body || {};
+    const { course, year_sem, student_id, student_name, title, guide_name, academic_year, library_id } = req.body || {};
 
     if (!course || !String(course).trim()) {
       return res.status(400).json({ error: 'Course is required.' });
@@ -110,7 +113,7 @@ async function createProjectBook(req, res) {
       student_name: String(student_name).trim(),
       title: String(title).trim(),
       guide_name: String(guide_name).trim(),
-      fee: Math.max(0, Number(fee) || 0),
+      academic_year: academic_year ? String(academic_year).trim() : '',
       library_id: resolvedLib ? resolvedLib._id : null,
       library_name: resolvedLib ? resolvedLib.name : '',
       library_code: resolvedLib ? resolvedLib.code : ''
@@ -142,7 +145,7 @@ async function updateProjectBook(req, res) {
       return res.status(404).json({ error: 'Project book not found' });
     }
 
-    const { course, year_sem, student_id, student_name, title, guide_name, fee } = req.body || {};
+    const { course, year_sem, student_id, student_name, title, guide_name, academic_year } = req.body || {};
     const nextCourse = course !== undefined ? String(course).trim() : existing.course;
     const nextYearSem = year_sem !== undefined ? String(year_sem).trim() : existing.year_sem;
 
@@ -165,7 +168,7 @@ async function updateProjectBook(req, res) {
     if (student_name !== undefined) existing.student_name = String(student_name).trim();
     if (title !== undefined) existing.title = String(title).trim();
     if (guide_name !== undefined) existing.guide_name = String(guide_name).trim();
-    if (fee !== undefined) existing.fee = Math.max(0, Number(fee) || 0);
+    if (academic_year !== undefined) existing.academic_year = String(academic_year).trim();
 
     await existing.save();
 

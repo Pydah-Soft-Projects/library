@@ -81,6 +81,18 @@ export default function BookCreationView({
   const [copies, setCopies] = useState(4);
   const [publisher, setPublisher] = useState('Institutional Press');
   const [edition, setEdition] = useState('Standard Edition (2025)');
+  const [accessionDate, setAccessionDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [callNo, setCallNo] = useState('');
+  const [source, setSource] = useState('');
+  const [purchaserName, setPurchaserName] = useState('');
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [billDate, setBillDate] = useState('');
+  const [secondAuthor, setSecondAuthor] = useState('');
+  const [language, setLanguage] = useState('English');
+  const [pages, setPages] = useState('');
+  const [cost, setCost] = useState('');
+  const [withdrawNo, setWithdrawNo] = useState('');
+  const [remarks, setRemarks] = useState('');
   const [baseRandCode, setBaseRandCode] = useState(() => Math.floor(10 + Math.random() * 90));
 
   // Form State: Create Category Popup
@@ -262,6 +274,18 @@ export default function BookCreationView({
       available: copyCount,
       publisher: publisher.trim() || 'BPB Publication',
       edition: edition.trim() || 'Standard Edition',
+      accession_date: accessionDate || '',
+      call_no: callNo.trim(),
+      source: source.trim(),
+      purchaser_name: purchaserName.trim(),
+      invoice_no: invoiceNo.trim(),
+      bill_date: billDate || '',
+      second_author: secondAuthor.trim(),
+      language: language.trim(),
+      pages: pages.trim(),
+      cost: Number(cost) || 0,
+      withdraw_no: withdrawNo.trim(),
+      remarks: remarks.trim(),
       library_id: (!isSuperadmin ? currentUser?.library_id : selectedLibraryId) || null,
       copies_detail: finalCopies
     };
@@ -277,6 +301,17 @@ export default function BookCreationView({
     setIsCreateBookModalOpen(false);
     setTitle('');
     setAuthor('');
+    setSecondAuthor('');
+    setCallNo('');
+    setSource('');
+    setPurchaserName('');
+    setInvoiceNo('');
+    setBillDate('');
+    setLanguage('English');
+    setPages('');
+    setCost('');
+    setWithdrawNo('');
+    setRemarks('');
     setSelectedCategoryName('');
     setCopies(2);
   };
@@ -1845,6 +1880,153 @@ export default function BookCreationView({
                     placeholder="BPB Publication, Wiley, etc."
                     className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs"
                   />
+                </div>
+              </div>
+
+              {/* Additional Accession & Bibliographic Details */}
+              <div className="p-3 bg-zinc-50/80 border border-zinc-200 rounded-lg space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-600">
+                  Additional Book Details
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Date</label>
+                    <input
+                      type="date"
+                      value={accessionDate}
+                      onChange={(e) => setAccessionDate(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Call No</label>
+                    <input
+                      type="text"
+                      value={callNo}
+                      onChange={(e) => setCallNo(e.target.value)}
+                      placeholder="e.g. 615.1"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Another Author</label>
+                    <input
+                      type="text"
+                      value={secondAuthor}
+                      onChange={(e) => setSecondAuthor(e.target.value)}
+                      placeholder="Co-author name"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Source</label>
+                    <input
+                      type="text"
+                      value={source}
+                      onChange={(e) => setSource(e.target.value)}
+                      placeholder="Purchase / Donation"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Purchaser Name</label>
+                    <input
+                      type="text"
+                      value={purchaserName}
+                      onChange={(e) => setPurchaserName(e.target.value)}
+                      placeholder="Vendor / Purchaser name"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Edition</label>
+                    <input
+                      type="text"
+                      value={edition}
+                      onChange={(e) => setEdition(e.target.value)}
+                      placeholder="e.g. 4th Edition"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Invoice No</label>
+                    <input
+                      type="text"
+                      value={invoiceNo}
+                      onChange={(e) => setInvoiceNo(e.target.value)}
+                      placeholder="INV-001"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Bill Date</label>
+                    <input
+                      type="date"
+                      value={billDate}
+                      onChange={(e) => setBillDate(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Language</label>
+                    <input
+                      type="text"
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value)}
+                      placeholder="English"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Pages</label>
+                    <input
+                      type="text"
+                      value={pages}
+                      onChange={(e) => setPages(e.target.value)}
+                      placeholder="e.g. 450"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Cost (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={cost}
+                      onChange={(e) => setCost(e.target.value)}
+                      placeholder="e.g. 550"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Withdraw Number</label>
+                    <input
+                      type="text"
+                      value={withdrawNo}
+                      onChange={(e) => setWithdrawNo(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Remarks</label>
+                    <input
+                      type="text"
+                      value={remarks}
+                      onChange={(e) => setRemarks(e.target.value)}
+                      placeholder="Any remarks"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
                 </div>
               </div>
 

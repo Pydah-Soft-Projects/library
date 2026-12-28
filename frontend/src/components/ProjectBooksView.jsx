@@ -46,6 +46,7 @@ export default function ProjectBooksView({
   // Filters
   const [courseFilter, setCourseFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
+  const [academicYearFilter, setAcademicYearFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedLibraryId, setSelectedLibraryId] = useState(() => lockedLibraryId || '');
 
@@ -88,7 +89,7 @@ export default function ProjectBooksView({
     student_name: '',
     title: '',
     guide_name: '',
-    fee: '',
+    academic_year: '2025-26',
     library_id: lockedLibraryId || ''
   });
 
@@ -141,7 +142,7 @@ export default function ProjectBooksView({
       student_name: '',
       title: '',
       guide_name: '',
-      fee: '',
+      academic_year: academicYearFilter !== 'All' ? academicYearFilter : '2025-26',
       library_id: activeLibraryId || ''
     });
     setIsFormOpen(true);
@@ -158,7 +159,7 @@ export default function ProjectBooksView({
       student_name: item.student_name || '',
       title: item.title || '',
       guide_name: item.guide_name || '',
-      fee: item.fee !== undefined && item.fee !== null ? String(item.fee) : '',
+      academic_year: item.academic_year || '2025-26',
       library_id: item.library_id || activeLibraryId || ''
     });
     setIsFormOpen(true);
@@ -234,15 +235,17 @@ export default function ProjectBooksView({
       if (!allowedCourses.includes(item.course)) return false;
       if (courseFilter !== 'All' && item.course !== courseFilter) return false;
       if (yearFilter !== 'All' && item.year_sem !== yearFilter) return false;
+      if (academicYearFilter !== 'All' && (item.academic_year || '') !== academicYearFilter) return false;
       if (!q) return true;
       return (
         String(item.student_id || '').toLowerCase().includes(q) ||
         String(item.student_name || '').toLowerCase().includes(q) ||
         String(item.title || '').toLowerCase().includes(q) ||
-        String(item.guide_name || '').toLowerCase().includes(q)
+        String(item.guide_name || '').toLowerCase().includes(q) ||
+        String(item.academic_year || '').toLowerCase().includes(q)
       );
     });
-  }, [projectBooks, allowedCourses, courseFilter, yearFilter, searchTerm]);
+  }, [projectBooks, allowedCourses, courseFilter, yearFilter, academicYearFilter, searchTerm]);
 
   const handleExportExcel = () => {
     const rows = filteredBooks.map((item, idx) => ({
@@ -251,7 +254,7 @@ export default function ProjectBooksView({
       'Name': item.student_name,
       'Title': item.title,
       'Guide Name': item.guide_name,
-      'Fee (₹)': Number(item.fee || 0),
+      'Academic Year': item.academic_year || '—',
       'Course': item.course,
       'Year / Sem': item.year_sem
     }));
@@ -260,6 +263,14 @@ export default function ProjectBooksView({
     XLSX.utils.book_append_sheet(wb, ws, 'Project Books');
     XLSX.writeFile(wb, `project_books_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
+
+  const academicYearOptions = useMemo(() => {
+    const set = new Set(['2023-24', '2024-25', '2025-26', '2026-27', '2027-28']);
+    projectBooks.forEach(pb => {
+      if (pb?.academic_year) set.add(pb.academic_year);
+    });
+    return ['All', ...Array.from(set).sort()];
+  }, [projectBooks]);
 
   const availableYearOptions = useMemo(() => {
     const years = new Set();
@@ -368,6 +379,18 @@ export default function ProjectBooksView({
             {availableYearOptions.map(yr => (
               <option key={yr} value={yr}>
                 {yr === 'All' ? 'All Years / Sem' : yr}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={academicYearFilter}
+            onChange={(e) => setAcademicYearFilter(e.target.value)}
+            className="px-3 py-1.5 border border-zinc-200 rounded-xl text-xs font-semibold text-zinc-800 bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
+          >
+            {academicYearOptions.map(ay => (
+              <option key={ay} value={ay}>
+                {ay === 'All' ? 'All Academic Years' : ay}
               </option>
             ))}
           </select>
@@ -567,16 +590,16 @@ export default function ProjectBooksView({
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Fee (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={formData.fee}
-                    onChange={(e) => setFormData(prev => ({ ...prev, fee: e.target.value }))}
-                    placeholder="e.g. 500"
-                    className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-zinc-900 focus:outline-none focus:border-blue-600"
-                  />
+                  <label className="block font-semibold text-zinc-700 mb-1">Academic Year</label>
+                  <select
+                    value={formData.academic_year}
+                    onChange={(e) => setFormData(prev => ({ ...prev, academic_year: e.target.value }))}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-xl bg-white text-zinc-900 font-semibold focus:outline-none focus:border-blue-600"
+                  >
+                    {academicYearOptions.filter(ay => ay !== 'All').map(ay => (
+                      <option key={ay} value={ay}>{ay}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -613,7 +636,7 @@ export default function ProjectBooksView({
                 <th className="py-3 px-4">Name</th>
                 <th className="py-3 px-4">Title</th>
                 <th className="py-3 px-4">Guide Name</th>
-                <th className="py-3 px-4">Fee</th>
+                <th className="py-3 px-4">Academic Year</th>
                 <th className="py-3 px-4">Course &amp; Year</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
@@ -639,7 +662,7 @@ export default function ProjectBooksView({
                     <td className="py-3 px-4 font-semibold text-zinc-900">{item.student_name}</td>
                     <td className="py-3 px-4 text-zinc-800">{item.title}</td>
                     <td className="py-3 px-4 text-zinc-700 font-medium">{item.guide_name}</td>
-                    <td className="py-3 px-4 font-mono font-semibold text-zinc-800">₹{Number(item.fee || 0).toLocaleString()}</td>
+                    <td className="py-3 px-4 font-mono font-semibold text-zinc-700">{item.academic_year || '—'}</td>
                     <td className="py-3 px-4">
                       <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                         {item.course} ({item.year_sem})

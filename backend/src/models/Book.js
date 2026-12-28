@@ -61,6 +61,65 @@ const bookSchema = new mongoose.Schema(
       type: String, 
       default: 'Standard Edition' 
     },
+    accession_date: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    call_no: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    source: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    purchaser_name: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    invoice_no: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    bill_date: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    second_author: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    language: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    pages: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    cost: {
+      type: Number,
+      default: 0
+    },
+    withdraw_no: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    remarks: {
+      type: String,
+      default: '',
+      trim: true
+    },
     category_code: {
       type: String,
       default: 'GEN'

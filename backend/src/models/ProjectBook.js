@@ -32,10 +32,10 @@ const projectBookSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
-    fee: {
-      type: Number,
-      default: 0,
-      min: 0
+    academic_year: {
+      type: String,
+      default: '',
+      trim: true
     },
     library_id: {
       type: mongoose.Schema.Types.ObjectId,
