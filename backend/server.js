@@ -21,6 +21,7 @@ const settingsController = require('./src/controllers/settingsController');
 const libraryController = require('./src/controllers/libraryController');
 const vendorController = require('./src/controllers/vendorController');
 const projectBookController = require('./src/controllers/projectBookController');
+const referenceBookController = require('./src/controllers/referenceBookController');
 const { getHrmsConnection } = require('./src/services/hrmsService');
 const { getPool } = require('./src/services/sdmsService');
 const { getAuditLogs, logAudit } = require('./src/services/auditService');
@@ -155,6 +156,12 @@ app.put('/api/vendors/:id', vendorController.updateVendor);
 app.delete('/api/vendors/:id', vendorController.deleteVendor);
 app.post('/api/vendors/:id/purchases', vendorController.addVendorPurchase);
 app.delete('/api/vendors/:id/purchases/:purchaseId', vendorController.deleteVendorPurchase);
+
+// 3d. Reference Books (Holiday / Weekend Issues)
+app.get('/api/reference-books', referenceBookController.getReferenceBookLoans);
+app.post('/api/reference-books/issue', referenceBookController.issueReferenceBook);
+app.post('/api/reference-books/:id/return', referenceBookController.returnReferenceBook);
+app.delete('/api/reference-books/:id', referenceBookController.deleteReferenceBookLoan);
 
 // 4. Circulation Engine Routes (Dynamic Loans & Reservations in MongoDB)
 app.post('/api/circulation/issue', circulationController.issueBook);

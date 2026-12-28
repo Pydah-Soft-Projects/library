@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Store,
@@ -63,6 +63,8 @@ export default function VendorManagementView({
   });
 
   const activeLibraryId = lockedLibraryId || selectedLibraryId;
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
 
   const fetchVendors = useCallback(async () => {
     setIsLoading(true);
@@ -77,11 +79,11 @@ export default function VendorManagementView({
         setVendors([]);
       }
     } catch {
-      if (onToast) onToast('Failed to load vendors.', 'danger');
+      if (onToastRef.current) onToastRef.current('Failed to load vendors.', 'danger');
     } finally {
       setIsLoading(false);
     }
-  }, [activeLibraryId, onToast]);
+  }, [activeLibraryId]);
 
   useEffect(() => {
     fetchVendors();

@@ -17,6 +17,7 @@ import {
   Store,
   Search,
   BookMarked,
+  BookCopy,
   LogOut 
 } from 'lucide-react';
 
@@ -127,6 +128,11 @@ export default function Sidebar({
           ]
         },
         {
+          id: 'reference_books',
+          label: 'Reference Books',
+          icon: BookCopy
+        },
+        {
           id: 'reports',
           label: 'Reports',
           icon: BarChart3
@@ -191,7 +197,7 @@ export default function Sidebar({
                        (currentUser?.role || '').toLowerCase() === 'superadmin';
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'vendor_management', 'user_management', 'library_management', 'settings']
+    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'reference_books', 'students', 'reports', 'vendor_management', 'user_management', 'library_management', 'settings']
     : (() => {
         const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
           ? [...currentUser.permissions]
@@ -201,6 +207,9 @@ export default function Sidebar({
         }
         if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('project_books')) {
           base.push('project_books');
+        }
+        if ((base.includes('book_issues_returns') || base.includes('all_books')) && !base.includes('reference_books')) {
+          base.push('reference_books');
         }
         if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
           base.push('students');

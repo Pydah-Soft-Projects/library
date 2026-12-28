@@ -22,6 +22,7 @@ export default function TopBar({
     book_issues_returns: { title: 'Book Issues & Returns', subtitle: 'Circulation desk: issue books, return volumes, and calculate fines' },
     student_issues_returns: { title: 'Student Book Issues & Returns', subtitle: 'Issue and return library books strictly for SDMS students' },
     staff_issues_returns: { title: 'Staff Book Issues & Returns', subtitle: 'Issue and return library books strictly for HRMS staff' },
+    reference_books: { title: 'Reference Books', subtitle: 'Holiday / weekend reference book issues with optional fee checkmark' },
     students: { title: 'Students', subtitle: 'College-scoped live SDMS student directory' },
     reports: { title: 'Library Reports', subtitle: 'Total books, books taken by students, and return analytics' },
     vendor_management: { title: 'Vendor Management', subtitle: 'Manage vendors, purchased products, and procurement costs' },

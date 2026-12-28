@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import {
   BookMarked,
@@ -99,6 +99,9 @@ export default function ProjectBooksView({
     }
   }, [allowedCourses, courseFilter]);
 
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+
   const fetchProjectBooks = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -112,11 +115,11 @@ export default function ProjectBooksView({
         setProjectBooks([]);
       }
     } catch {
-      if (onToast) onToast('Failed to load project books.', 'danger');
+      if (onToastRef.current) onToastRef.current('Failed to load project books.', 'danger');
     } finally {
       setIsLoading(false);
     }
-  }, [activeLibraryId, onToast]);
+  }, [activeLibraryId]);
 
   useEffect(() => {
     fetchProjectBooks();

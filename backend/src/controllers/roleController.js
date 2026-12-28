@@ -15,6 +15,7 @@ const PAGE_PRIVILEGES = [
   { id: 'all_books', name: 'All Books', description: 'Browse, search, edit, and inspect physical library catalog' },
   { id: 'project_books', name: 'Project Books', description: 'Manage M.Pharmacy (4-1, 4-2) and PharmD (5th Year) project books' },
   { id: 'book_issues_returns', name: 'Issues & Returns', description: 'Issue 30-day loans, return books, and manage fines' },
+  { id: 'reference_books', name: 'Reference Books', description: 'Holiday reference book issues with optional fee checkmark' },
   { id: 'students', name: 'Students', description: 'College-scoped live SDMS student directory' },
   { id: 'reports', name: 'Reports', description: 'Total books, books taken by students, and return reports' },
   { id: 'vendor_management', name: 'Vendor Management', description: 'Manage vendors, purchased products, and procurement costs' },
