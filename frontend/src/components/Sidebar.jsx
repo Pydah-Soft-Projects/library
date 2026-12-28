@@ -15,6 +15,8 @@ import {
   Tag,
   BarChart3,
   Store,
+  Search,
+  BookMarked,
   LogOut 
 } from 'lucide-react';
 
@@ -59,6 +61,11 @@ export default function Sidebar({
           id: 'dashboard', 
           label: 'Dashboard', 
           icon: LayoutGrid
+        },
+        {
+          id: 'opac',
+          label: 'OPAC',
+          icon: Search
         }
       ]
     },
@@ -89,6 +96,11 @@ export default function Sidebar({
               id: 'book_categories',
               label: 'Book Category',
               icon: Tag
+            },
+            {
+              id: 'project_books',
+              label: 'Project Books',
+              icon: BookMarked
             }
           ]
         }
@@ -179,11 +191,17 @@ export default function Sidebar({
                        (currentUser?.role || '').toLowerCase() === 'superadmin';
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'book_creation', 'all_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'vendor_management', 'user_management', 'library_management', 'settings']
+    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'students', 'reports', 'vendor_management', 'user_management', 'library_management', 'settings']
     : (() => {
         const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
           ? [...currentUser.permissions]
           : [...(activeRoleObj?.page_privileges || ['dashboard', 'all_books'])];
+        if (!base.includes('opac')) {
+          base.push('opac');
+        }
+        if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('project_books')) {
+          base.push('project_books');
+        }
         if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
           base.push('students');
         }
