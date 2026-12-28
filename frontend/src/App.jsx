@@ -822,6 +822,7 @@ export default function App() {
             patron_name: finalPatronName,
             department: finalDept,
             library_id: barcodeOrPayload.library_id || (!isSuperadmin ? currentUser?.library_id : null) || null,
+            issue_date: barcodeOrPayload.issueDate || null,
             due_date: dueDateParam,
             loan_days: barcodeOrPayload.durationDays
           })

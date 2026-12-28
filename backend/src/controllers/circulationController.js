@@ -15,7 +15,7 @@ const db = require('../config/db');
 // 1. Issue Book to Patron (Persisted dynamically in MongoDB)
 async function issueBook(req, res) {
   try {
-    const { barcode, barcodes, books: reqBooks, patron_id, user_id, due_date, loan_days, library_id } = req.body || {};
+    const { barcode, barcodes, books: reqBooks, patron_id, user_id, issue_date, due_date, loan_days, library_id } = req.body || {};
     const patronType = String(req.body?.patron_type || 'student').trim().toLowerCase();
     if (!['student', 'faculty'].includes(patronType)) {
       return res.status(400).json({ error: 'Patron type must be student or faculty.' });
@@ -119,9 +119,15 @@ async function issueBook(req, res) {
       });
     }
 
-    // 5. Calculate due date
-    const issueDate = new Date();
-    let dueDateObj = new Date();
+    // 5. Calculate issue date & due date
+    let issueDate = new Date();
+    if (issue_date) {
+      const parsedIssue = new Date(`${String(issue_date).split('T')[0]}T12:00:00`);
+      if (!isNaN(parsedIssue.getTime())) {
+        issueDate = parsedIssue;
+      }
+    }
+    let dueDateObj = new Date(issueDate.getTime());
     if (due_date) {
       const parsed = new Date(due_date);
       if (!isNaN(parsed.getTime())) {

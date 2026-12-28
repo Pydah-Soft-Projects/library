@@ -2,22 +2,16 @@ const mongoose = require('mongoose');
 const ProjectBook = require('../models/ProjectBook');
 const Library = require('../models/Library');
 
-const VALID_COURSES = {
-  'M.Pharmacy': ['4-1', '4-2'],
-  'PharmD': ['5th Year'],
-  'B.Tech': ['4-1', '4-2'],
-  'Degree': ['5th Sem', '6th Sem', '3rd Year']
-};
+const PHARMACY_COURSES = ['M.Pharmacy', 'PharmD'];
+const ENGG_COURSES = ['B.Tech', 'Degree'];
 
-const ALL_COURSES = Object.keys(VALID_COURSES);
-
-function getAllowedCoursesForLibrary(lib) {
-  if (!lib) return ALL_COURSES;
+function getDisallowedCoursesForLibrary(lib) {
+  if (!lib) return [];
   const descriptor = `${lib.code || ''} ${lib.name || ''}`.toLowerCase();
   if (/pharm/.test(descriptor)) {
-    return ['M.Pharmacy', 'PharmD'];
+    return ENGG_COURSES;
   }
-  return ['B.Tech', 'Degree'];
+  return PHARMACY_COURSES;
 }
 
 async function resolveLibrary(libraryId) {
@@ -31,22 +25,23 @@ async function getProjectBooks(req, res) {
     const query = {};
     const effectiveLibId = library_id || req.user?.library_id || null;
     const resolvedLib = await resolveLibrary(effectiveLibId);
-    const allowedCourses = getAllowedCoursesForLibrary(resolvedLib);
+    const disallowedCourses = getDisallowedCoursesForLibrary(resolvedLib);
 
     if (resolvedLib) {
       query.library_id = resolvedLib._id;
     }
-    if (course && VALID_COURSES[course]) {
-      if (!allowedCourses.includes(course)) {
+    if (course && String(course).trim()) {
+      const cleanCourse = String(course).trim();
+      if (disallowedCourses.includes(cleanCourse)) {
         return res.json({ total: 0, projectBooks: [] });
       }
-      query.course = course;
-    } else if (resolvedLib) {
-      query.course = { $in: allowedCourses };
+      query.course = cleanCourse;
+    } else if (disallowedCourses.length > 0) {
+      query.course = { $nin: disallowedCourses };
     }
 
-    if (year_sem) {
-      query.year_sem = year_sem;
+    if (year_sem && String(year_sem).trim()) {
+      query.year_sem = String(year_sem).trim();
     }
     if (q && String(q).trim()) {
       const rx = new RegExp(String(q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -54,7 +49,8 @@ async function getProjectBooks(req, res) {
         { student_id: rx },
         { student_name: rx },
         { title: rx },
-        { guide_name: rx }
+        { guide_name: rx },
+        { course: rx }
       ];
     }
 
@@ -78,13 +74,11 @@ async function createProjectBook(req, res) {
   try {
     const { course, year_sem, student_id, student_name, title, guide_name, fee, library_id } = req.body || {};
 
-    if (!course || !VALID_COURSES[course]) {
-      return res.status(400).json({ error: `Course must be one of: ${ALL_COURSES.join(', ')}.` });
+    if (!course || !String(course).trim()) {
+      return res.status(400).json({ error: 'Course is required.' });
     }
-    if (!year_sem || !VALID_COURSES[course].includes(year_sem)) {
-      return res.status(400).json({
-        error: `Invalid year/semester for ${course}. Allowed: ${VALID_COURSES[course].join(', ')}.`
-      });
+    if (!year_sem || !String(year_sem).trim()) {
+      return res.status(400).json({ error: 'Year / Semester is required.' });
     }
     if (!student_id || !String(student_id).trim()) {
       return res.status(400).json({ error: 'Student ID Number is required.' });
@@ -99,18 +93,19 @@ async function createProjectBook(req, res) {
       return res.status(400).json({ error: 'Guide Name is required.' });
     }
 
+    const cleanCourse = String(course).trim();
     const effectiveLibId = library_id || req.user?.library_id || null;
     const resolvedLib = await resolveLibrary(effectiveLibId);
-    const allowedCourses = getAllowedCoursesForLibrary(resolvedLib);
-    if (resolvedLib && !allowedCourses.includes(course)) {
+    const disallowedCourses = getDisallowedCoursesForLibrary(resolvedLib);
+    if (resolvedLib && disallowedCourses.includes(cleanCourse)) {
       return res.status(403).json({
-        error: `Library "${resolvedLib.name}" is restricted to ${allowedCourses.join(' and ')} project books only.`
+        error: `Course "${cleanCourse}" is not allowed in "${resolvedLib.name}".`
       });
     }
 
     const created = await ProjectBook.create({
-      course,
-      year_sem,
+      course: cleanCourse,
+      year_sem: String(year_sem).trim(),
       student_id: String(student_id).trim(),
       student_name: String(student_name).trim(),
       title: String(title).trim(),
@@ -148,19 +143,19 @@ async function updateProjectBook(req, res) {
     }
 
     const { course, year_sem, student_id, student_name, title, guide_name, fee } = req.body || {};
-    const nextCourse = course || existing.course;
-    const nextYearSem = year_sem || existing.year_sem;
+    const nextCourse = course !== undefined ? String(course).trim() : existing.course;
+    const nextYearSem = year_sem !== undefined ? String(year_sem).trim() : existing.year_sem;
 
-    if (!VALID_COURSES[nextCourse] || !VALID_COURSES[nextCourse].includes(nextYearSem)) {
-      return res.status(400).json({ error: `Invalid course/year combination (${nextCourse} / ${nextYearSem}).` });
+    if (!nextCourse || !nextYearSem) {
+      return res.status(400).json({ error: 'Course and Year / Semester are required.' });
     }
 
     const libId = existing.library_id || req.user?.library_id || null;
     const resolvedLib = await resolveLibrary(libId);
-    const allowedCourses = getAllowedCoursesForLibrary(resolvedLib);
-    if (resolvedLib && !allowedCourses.includes(nextCourse)) {
+    const disallowedCourses = getDisallowedCoursesForLibrary(resolvedLib);
+    if (resolvedLib && disallowedCourses.includes(nextCourse)) {
       return res.status(403).json({
-        error: `Library "${resolvedLib.name}" is restricted to ${allowedCourses.join(' and ')} project books only.`
+        error: `Course "${nextCourse}" is not allowed in "${resolvedLib.name}".`
       });
     }
 

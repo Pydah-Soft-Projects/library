@@ -112,19 +112,25 @@ export default function OpacView({
   }, [scopedBooks]);
 
   const filteredResults = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
+    const rawQ = deferredSearch.trim().toLowerCase();
+    const normalize = (val) => String(val || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const tokens = rawQ.split(/[\s,.;:/\-_]+/).map(t => t.replace(/[^a-z0-9]/g, '')).filter(Boolean);
+    const normFull = normalize(rawQ);
+
     return opacCatalog.filter(item => {
       if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
       if (availabilityFilter === 'available' && item.available <= 0) return false;
       if (availabilityFilter === 'unavailable' && item.available > 0) return false;
-      if (!q) return true;
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.author.toLowerCase().includes(q) ||
-        item.isbn.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        item.publisher.toLowerCase().includes(q)
-      );
+      if (!rawQ) return true;
+
+      const haystackRaw = `${item.title} ${item.author} ${item.publisher} ${item.isbn} ${item.category}`.toLowerCase();
+      if (haystackRaw.includes(rawQ)) return true;
+
+      const haystackNorm = normalize(haystackRaw);
+      if (normFull && haystackNorm.includes(normFull)) return true;
+
+      if (tokens.length > 0 && tokens.every(tok => haystackNorm.includes(tok))) return true;
+      return false;
     });
   }, [opacCatalog, deferredSearch, selectedCategory, availabilityFilter]);
 

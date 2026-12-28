@@ -446,6 +446,12 @@ export default function BookIssuesReturnsView({
     : Array.from(new Set([7, 14, 21, defaultLoanDays])).sort((a, b) => a - b);
   const formatDateInput = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   const todayDate = formatDateInput(new Date());
+  const minIssueDate = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 4);
+    return formatDateInput(d);
+  })();
+  const [issueDateInput, setIssueDateInput] = useState(todayDate);
 
   const [manualDate, setManualDate] = useState(() => {
     const d = new Date();
@@ -553,7 +559,7 @@ export default function BookIssuesReturnsView({
     if (durationPreset === 'manual') {
       return manualDate ? new Date(`${manualDate}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Select Date';
     }
-    const d = new Date();
+    const d = issueDateInput ? new Date(`${issueDateInput}T12:00:00`) : new Date();
     d.setDate(d.getDate() + Number(durationPreset || defaultLoanDays));
     return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   })();
@@ -607,6 +613,7 @@ export default function BookIssuesReturnsView({
       patronType: memberType,
       department: selectedPatron.department || 'General',
       library_id: effectiveLibraryId || null,
+      issueDate: issueDateInput || todayDate,
       durationDays: durationPreset === 'manual' ? null : durationPreset,
       manualDueDate: durationPreset === 'manual' ? manualDate : null
     };
@@ -623,7 +630,7 @@ export default function BookIssuesReturnsView({
         ...payload,
         books: selectedBooks,
         dueDate: calculatedDueDate,
-        issueDate: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+        issueDate: new Date(`${issueDateInput || todayDate}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
       });
 
       setSelectedBooks([]);
@@ -2453,8 +2460,44 @@ export default function BookIssuesReturnsView({
 
                     </div>
 
-                    {/* STEP 3: BORROWING WINDOW - FOLLOWS SETTINGS GUIDELINES */}
-                    <div className="space-y-2">
+                    {/* STEP 3: ISSUE DATE & BORROWING WINDOW - FOLLOWS SETTINGS GUIDELINES */}
+                    <div className="space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-blue-100">
+                        <div>
+                          <label className="block font-semibold text-sm text-blue-950">
+                            Issue date
+                          </label>
+                          <span className="text-[11px] text-blue-600">
+                            Changeable up to last 4 days ({minIssueDate} to {todayDate})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <input
+                            type="date"
+                            min={minIssueDate}
+                            max={todayDate}
+                            value={issueDateInput}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (!val) return;
+                              if (val < minIssueDate) setIssueDateInput(minIssueDate);
+                              else if (val > todayDate) setIssueDateInput(todayDate);
+                              else setIssueDateInput(val);
+                            }}
+                            className="px-2.5 py-1.5 border border-blue-200 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
+                          />
+                          {issueDateInput !== todayDate && (
+                            <button
+                              type="button"
+                              onClick={() => setIssueDateInput(todayDate)}
+                              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-blue-200 text-blue-700 hover:bg-blue-50 cursor-pointer"
+                            >
+                              Reset to Today
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
                       <div className="flex items-center justify-between">
                         <label className="block font-semibold text-sm text-blue-950">
                           Loan period

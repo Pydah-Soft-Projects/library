@@ -5,13 +5,11 @@ const projectBookSchema = new mongoose.Schema(
     course: {
       type: String,
       required: true,
-      enum: ['M.Pharmacy', 'PharmD', 'B.Tech', 'Degree'],
       trim: true
     },
     year_sem: {
       type: String,
       required: true,
-      enum: ['4-1', '4-2', '5th Year', '5th Sem', '6th Sem', '3rd Year'],
       trim: true
     },
     student_id: {

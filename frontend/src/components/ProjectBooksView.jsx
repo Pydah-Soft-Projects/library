@@ -56,12 +56,30 @@ export default function ProjectBooksView({
   );
 
   const allowedCourses = useMemo(() => {
-    if (isSuperadmin && !activeLibraryId) return ALL_COURSES;
-    return getAllowedCoursesForLib(activeLibObj, currentUser);
-  }, [isSuperadmin, activeLibraryId, activeLibObj, currentUser]);
+    const base = (isSuperadmin && !activeLibraryId)
+      ? ALL_COURSES
+      : getAllowedCoursesForLib(activeLibObj, currentUser);
+    const descriptor = activeLibObj
+      ? `${activeLibObj.code || ''} ${activeLibObj.name || ''}`.toLowerCase()
+      : `${currentUser?.library_code || ''} ${currentUser?.library_name || ''}`.toLowerCase();
+    const disallowed = (isSuperadmin && !activeLibraryId)
+      ? []
+      : /pharm/.test(descriptor)
+        ? ['B.Tech', 'Degree']
+        : ['M.Pharmacy', 'PharmD'];
+    const merged = new Set(base);
+    projectBooks.forEach(pb => {
+      if (pb?.course && !disallowed.includes(pb.course)) {
+        merged.add(pb.course);
+      }
+    });
+    return Array.from(merged);
+  }, [isSuperadmin, activeLibraryId, activeLibObj, currentUser, projectBooks]);
 
   // Add / Edit form
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isCustomCourse, setIsCustomCourse] = useState(false);
+  const [isCustomYear, setIsCustomYear] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
     course: allowedCourses[0] || 'M.Pharmacy',
@@ -241,15 +259,22 @@ export default function ProjectBooksView({
   };
 
   const availableYearOptions = useMemo(() => {
-    if (courseFilter !== 'All' && COURSE_YEARS[courseFilter]) {
-      return ['All', ...COURSE_YEARS[courseFilter]];
-    }
     const years = new Set();
-    allowedCourses.forEach(c => {
-      (COURSE_YEARS[c] || []).forEach(y => years.add(y));
-    });
+    if (courseFilter !== 'All') {
+      (COURSE_YEARS[courseFilter] || []).forEach(y => years.add(y));
+      projectBooks.forEach(pb => {
+        if (pb?.course === courseFilter && pb?.year_sem) years.add(pb.year_sem);
+      });
+    } else {
+      allowedCourses.forEach(c => {
+        (COURSE_YEARS[c] || []).forEach(y => years.add(y));
+      });
+      projectBooks.forEach(pb => {
+        if (pb?.year_sem && allowedCourses.includes(pb.course)) years.add(pb.year_sem);
+      });
+    }
     return ['All', ...Array.from(years)];
-  }, [courseFilter, allowedCourses]);
+  }, [courseFilter, allowedCourses, projectBooks]);
 
   const subtitleText = allowedCourses.includes('M.Pharmacy') && !allowedCourses.includes('B.Tech')
     ? 'Manage M.Pharmacy (4-1 & 4-2) and PharmD (5th Year) student project books'
@@ -389,29 +414,101 @@ export default function ProjectBooksView({
             <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Course</label>
-                  <select
-                    value={formData.course}
-                    onChange={(e) => handleCourseChange(e.target.value)}
-                    className="w-full px-3 py-2 border border-zinc-200 rounded-xl bg-white text-zinc-900 font-semibold focus:outline-none focus:border-blue-600"
-                  >
-                    {allowedCourses.map(c => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-zinc-700">Course *</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !isCustomCourse;
+                        setIsCustomCourse(next);
+                        if (next) {
+                          setIsCustomYear(true);
+                          setFormData(prev => ({ ...prev, course: '', year_sem: '' }));
+                        } else {
+                          const fallbackCourse = allowedCourses[0] || 'M.Pharmacy';
+                          const fallbackYears = COURSE_YEARS[fallbackCourse] || [];
+                          setIsCustomYear(fallbackYears.length === 0);
+                          setFormData(prev => ({
+                            ...prev,
+                            course: fallbackCourse,
+                            year_sem: fallbackYears[0] || ''
+                          }));
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      {isCustomCourse ? 'Choose Existing' : '+ Add New Course'}
+                    </button>
+                  </div>
+                  {isCustomCourse ? (
+                    <input
+                      type="text"
+                      required
+                      value={formData.course}
+                      onChange={(e) => setFormData(prev => ({ ...prev, course: e.target.value }))}
+                      placeholder="e.g. B.Pharmacy, M.Tech, MBA"
+                      className="w-full px-3 py-2 border border-blue-300 rounded-xl bg-white text-zinc-900 font-semibold focus:outline-none focus:border-blue-600"
+                    />
+                  ) : (
+                    <select
+                      value={formData.course}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const presetYears = COURSE_YEARS[val] || [];
+                        setIsCustomYear(presetYears.length === 0);
+                        handleCourseChange(val);
+                      }}
+                      className="w-full px-3 py-2 border border-zinc-200 rounded-xl bg-white text-zinc-900 font-semibold focus:outline-none focus:border-blue-600"
+                    >
+                      {allowedCourses.map(c => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Year / Sem</label>
-                  <select
-                    value={formData.year_sem}
-                    onChange={(e) => setFormData(prev => ({ ...prev, year_sem: e.target.value }))}
-                    className="w-full px-3 py-2 border border-zinc-200 rounded-xl bg-white text-zinc-900 font-semibold focus:outline-none focus:border-blue-600"
-                  >
-                    {(COURSE_YEARS[formData.course] || []).map(yr => (
-                      <option key={yr} value={yr}>{yr}</option>
-                    ))}
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-zinc-700">Year / Sem *</label>
+                    {!isCustomCourse && (COURSE_YEARS[formData.course] || []).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !isCustomYear;
+                          setIsCustomYear(next);
+                          if (!next) {
+                            const presetYears = COURSE_YEARS[formData.course] || [];
+                            setFormData(prev => ({ ...prev, year_sem: presetYears[0] || '' }));
+                          } else {
+                            setFormData(prev => ({ ...prev, year_sem: '' }));
+                          }
+                        }}
+                        className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        {isCustomYear ? 'Preset' : '+ Custom'}
+                      </button>
+                    )}
+                  </div>
+                  {isCustomCourse || isCustomYear || !(COURSE_YEARS[formData.course] || []).length ? (
+                    <input
+                      type="text"
+                      required
+                      value={formData.year_sem}
+                      onChange={(e) => setFormData(prev => ({ ...prev, year_sem: e.target.value }))}
+                      placeholder="e.g. 4-1, 4-2, 5th Year"
+                      className="w-full px-3 py-2 border border-zinc-200 rounded-xl bg-white text-zinc-900 font-semibold focus:outline-none focus:border-blue-600"
+                    />
+                  ) : (
+                    <select
+                      value={formData.year_sem}
+                      onChange={(e) => setFormData(prev => ({ ...prev, year_sem: e.target.value }))}
+                      className="w-full px-3 py-2 border border-zinc-200 rounded-xl bg-white text-zinc-900 font-semibold focus:outline-none focus:border-blue-600"
+                    >
+                      {(COURSE_YEARS[formData.course] || []).map(yr => (
+                        <option key={yr} value={yr}>{yr}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               </div>
 
