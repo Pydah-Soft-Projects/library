@@ -479,20 +479,35 @@ export default function ProjectBooksView({
   }, [projectBooks, allowedCourses, courseFilter, yearFilter, academicYearFilter, searchTerm]);
 
   const handleExportExcel = () => {
+    const headers = ['S.No', 'Student ID Number', 'Name', 'Title', 'Guide Name', 'Academic Year', 'Course & Year'];
     const rows = filteredBooks.map((item, idx) => {
       const membersList = getItemMembers(item);
+      const studentIds = membersList
+        .map((m, mIdx) => (membersList.length > 1 ? `${mIdx + 1}. ${m.student_id}` : m.student_id))
+        .join('\n');
+      const studentNames = membersList
+        .map((m, mIdx) => (membersList.length > 1 ? `${mIdx + 1}. ${m.student_name}` : m.student_name))
+        .join('\n');
       return {
         'S.No': idx + 1,
-        'Student ID Number': membersList.map(m => m.student_id).join(', '),
-        'Name': membersList.map(m => m.student_name).join(', '),
+        'Student ID Number': studentIds,
+        'Name': studentNames,
         'Title': item.title,
         'Guide Name': item.guide_name,
         'Academic Year': item.academic_year || '—',
-        'Course': item.course,
-        'Year / Sem': item.year_sem
+        'Course & Year': `${item.course} (${item.year_sem})`
       };
     });
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
+    ws['!cols'] = [
+      { wch: 8 },
+      { wch: 24 },
+      { wch: 30 },
+      { wch: 42 },
+      { wch: 24 },
+      { wch: 15 },
+      { wch: 22 }
+    ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Project Books');
     XLSX.writeFile(wb, `project_books_${new Date().toISOString().split('T')[0]}.xlsx`);
