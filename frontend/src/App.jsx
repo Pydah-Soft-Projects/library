@@ -1791,6 +1791,7 @@ export default function App() {
               initialTab={currentTab === 'book_categories' ? 'categories' : 'catalog'}
               onAddBook={handleAddBook}
               onUpdateBook={handleUpdateBook}
+              onDeleteBook={handleDeleteBook}
               onBulkAddBooks={handleBulkAddBooks}
               onNavigate={setCurrentTab}
               onToast={addToast}

@@ -16,6 +16,7 @@ export default function BookCreationView({
   initialTab = 'catalog',
   onAddBook, 
   onUpdateBook,
+  onDeleteBook,
   onBulkAddBooks,
   onNavigate, 
   onToast 
@@ -242,6 +243,25 @@ export default function BookCreationView({
   };
 
   const sequentialCopies = generateSequentialCopiesList(copies, startSerial);
+
+  const handleDeleteCatalogBook = async (book) => {
+    const bookId = book?.id || book?._id;
+    if (!bookId) return;
+    if (!window.confirm(`Are you sure you want to delete "${book.title}"?`)) return;
+    if (onDeleteBook) {
+      await onDeleteBook(bookId);
+    } else {
+      try {
+        await fetch(apiUrl(`/api/books/${bookId}`), { method: 'DELETE' });
+        onToast?.(`Book "${book.title}" deleted.`, 'info');
+      } catch {
+        onToast?.('Failed to delete book.', 'danger');
+      }
+    }
+    if (editingBook && (editingBook.id === bookId || editingBook._id === bookId)) {
+      setEditingBook(null);
+    }
+  };
 
   // Submit Create Book (Category is completely optional, serial numbers follow latest catalog)
   const handleCreateBookSubmit = (e) => {
@@ -983,11 +1003,20 @@ export default function BookCreationView({
                                 ...book,
                                 library_id: book.library_id?._id || book.library_id?.id || book.library_id || ''
                               })}
-                              className="px-2.5 py-1 border border-zinc-200 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 rounded-lg text-zinc-700 text-xs font-medium transition-colors inline-flex items-center gap-1 cursor-pointer"
+                              className="p-1.5 border border-zinc-200 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 rounded-lg text-zinc-700 transition-colors inline-flex items-center justify-center cursor-pointer"
                               title="Edit book details"
+                              aria-label="Edit book details"
                             >
-                              <Edit3 className="w-3 h-3" />
-                              <span>Edit</span>
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCatalogBook(book)}
+                              className="p-1.5 border border-zinc-200 hover:bg-red-50 hover:border-red-300 hover:text-red-700 rounded-lg text-zinc-700 transition-colors inline-flex items-center justify-center cursor-pointer"
+                              title="Delete book"
+                              aria-label="Delete book"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
@@ -2280,6 +2309,18 @@ export default function BookCreationView({
                   isbn: (editingBook.isbn || '').trim(),
                   accession: String(editingBook.accession || '').trim(),
                   barcode: String(editingBook.barcode || '').trim(),
+                  accession_date: editingBook.accession_date || '',
+                  call_no: (editingBook.call_no || '').trim(),
+                  second_author: (editingBook.second_author || '').trim(),
+                  source: (editingBook.source || '').trim(),
+                  purchaser_name: (editingBook.purchaser_name || '').trim(),
+                  invoice_no: (editingBook.invoice_no || '').trim(),
+                  bill_date: editingBook.bill_date || '',
+                  language: (editingBook.language || '').trim(),
+                  pages: String(editingBook.pages || '').trim(),
+                  cost: Number(editingBook.cost) || 0,
+                  withdraw_no: (editingBook.withdraw_no || '').trim(),
+                  remarks: (editingBook.remarks || '').trim(),
                   library_id: chosenLibId,
                   library_name: chosenLib ? chosenLib.name : (editingBook.library_name || ''),
                   library_code: chosenLib ? chosenLib.code : (editingBook.library_code || '')
@@ -2428,20 +2469,167 @@ export default function BookCreationView({
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-zinc-100 flex items-center justify-end gap-2">
+              {/* Additional Book Details */}
+              <div className="p-3 bg-zinc-50/80 border border-zinc-200 rounded-lg space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-600">
+                  Additional Book Details
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Date</label>
+                    <input
+                      type="date"
+                      value={editingBook.accession_date || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, accession_date: e.target.value })}
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Call No</label>
+                    <input
+                      type="text"
+                      value={editingBook.call_no || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, call_no: e.target.value })}
+                      placeholder="e.g. 615.1"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Another Author</label>
+                    <input
+                      type="text"
+                      value={editingBook.second_author || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, second_author: e.target.value })}
+                      placeholder="Co-author name"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Source</label>
+                    <input
+                      type="text"
+                      value={editingBook.source || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, source: e.target.value })}
+                      placeholder="Purchase / Donation"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Purchaser Name</label>
+                    <input
+                      type="text"
+                      value={editingBook.purchaser_name || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, purchaser_name: e.target.value })}
+                      placeholder="Vendor / Purchaser name"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Invoice No</label>
+                    <input
+                      type="text"
+                      value={editingBook.invoice_no || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, invoice_no: e.target.value })}
+                      placeholder="INV-001"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Bill Date</label>
+                    <input
+                      type="date"
+                      value={editingBook.bill_date || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, bill_date: e.target.value })}
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Language</label>
+                    <input
+                      type="text"
+                      value={editingBook.language || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, language: e.target.value })}
+                      placeholder="English"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Pages</label>
+                    <input
+                      type="text"
+                      value={editingBook.pages || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, pages: e.target.value })}
+                      placeholder="e.g. 450"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Cost (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={editingBook.cost ?? ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, cost: e.target.value })}
+                      placeholder="e.g. 550"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Withdraw Number</label>
+                    <input
+                      type="text"
+                      value={editingBook.withdraw_no || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, withdraw_no: e.target.value })}
+                      placeholder="Optional"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-zinc-700 mb-1">Remarks</label>
+                    <input
+                      type="text"
+                      value={editingBook.remarks || ''}
+                      onChange={(e) => setEditingBook({ ...editingBook, remarks: e.target.value })}
+                      placeholder="Any remarks"
+                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditingBook(null)}
-                  className="px-4 py-2 border border-zinc-200 rounded-xl text-xs font-medium text-zinc-600 hover:bg-zinc-50 cursor-pointer"
+                  onClick={() => handleDeleteCatalogBook(editingBook)}
+                  className="px-3.5 py-2 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  Cancel
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Book</span>
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs cursor-pointer"
-                >
-                  Save Changes
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingBook(null)}
+                    className="px-4 py-2 border border-zinc-200 rounded-xl text-xs font-medium text-zinc-600 hover:bg-zinc-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs cursor-pointer"
+                  >
+                    Save Changes
+                  </button>
+                </div>
               </div>
             </form>
           </div>

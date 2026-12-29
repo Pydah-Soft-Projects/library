@@ -51,6 +51,8 @@ async function getProjectBooks(req, res) {
       query.$or = [
         { student_id: rx },
         { student_name: rx },
+        { 'members.student_id': rx },
+        { 'members.student_name': rx },
         { title: rx },
         { guide_name: rx },
         { course: rx }
@@ -75,7 +77,7 @@ async function getProjectBooks(req, res) {
 
 async function createProjectBook(req, res) {
   try {
-    const { course, year_sem, student_id, student_name, title, guide_name, academic_year, library_id } = req.body || {};
+    const { course, year_sem, student_id, student_name, members, title, guide_name, academic_year, library_id } = req.body || {};
 
     if (!course || !String(course).trim()) {
       return res.status(400).json({ error: 'Course is required.' });
@@ -83,11 +85,33 @@ async function createProjectBook(req, res) {
     if (!year_sem || !String(year_sem).trim()) {
       return res.status(400).json({ error: 'Year / Semester is required.' });
     }
-    if (!student_id || !String(student_id).trim()) {
-      return res.status(400).json({ error: 'Student ID Number is required.' });
+
+    let normalizedMembers = Array.isArray(members)
+      ? members
+          .map(m => ({
+            student_id: String(m?.student_id || '').trim(),
+            student_name: String(m?.student_name || '').trim()
+          }))
+          .filter(m => m.student_id || m.student_name)
+      : [];
+
+    if (normalizedMembers.length === 0 && (student_id || student_name)) {
+      normalizedMembers = [
+        {
+          student_id: String(student_id || '').trim(),
+          student_name: String(student_name || '').trim()
+        }
+      ];
     }
-    if (!student_name || !String(student_name).trim()) {
-      return res.status(400).json({ error: 'Student Name is required.' });
+
+    if (normalizedMembers.length === 0) {
+      return res.status(400).json({ error: 'At least 1 student member is required.' });
+    }
+    if (normalizedMembers.length > 5) {
+      return res.status(400).json({ error: 'Maximum 5 student members allowed per project book.' });
+    }
+    if (normalizedMembers.some(m => !m.student_id || !m.student_name)) {
+      return res.status(400).json({ error: 'Every member must have both Student ID Number and Name.' });
     }
     if (!title || !String(title).trim()) {
       return res.status(400).json({ error: 'Project Title is required.' });
@@ -109,8 +133,9 @@ async function createProjectBook(req, res) {
     const created = await ProjectBook.create({
       course: cleanCourse,
       year_sem: String(year_sem).trim(),
-      student_id: String(student_id).trim(),
-      student_name: String(student_name).trim(),
+      student_id: normalizedMembers[0].student_id,
+      student_name: normalizedMembers[0].student_name,
+      members: normalizedMembers,
       title: String(title).trim(),
       guide_name: String(guide_name).trim(),
       academic_year: academic_year ? String(academic_year).trim() : '',
@@ -145,7 +170,7 @@ async function updateProjectBook(req, res) {
       return res.status(404).json({ error: 'Project book not found' });
     }
 
-    const { course, year_sem, student_id, student_name, title, guide_name, academic_year } = req.body || {};
+    const { course, year_sem, student_id, student_name, members, title, guide_name, academic_year } = req.body || {};
     const nextCourse = course !== undefined ? String(course).trim() : existing.course;
     const nextYearSem = year_sem !== undefined ? String(year_sem).trim() : existing.year_sem;
 
@@ -162,10 +187,29 @@ async function updateProjectBook(req, res) {
       });
     }
 
+    if (Array.isArray(members)) {
+      const normalizedMembers = members
+        .map(m => ({
+          student_id: String(m?.student_id || '').trim(),
+          student_name: String(m?.student_name || '').trim()
+        }))
+        .filter(m => m.student_id || m.student_name);
+      if (normalizedMembers.length === 0 || normalizedMembers.length > 5) {
+        return res.status(400).json({ error: 'Provide between 1 and 5 student members.' });
+      }
+      if (normalizedMembers.some(m => !m.student_id || !m.student_name)) {
+        return res.status(400).json({ error: 'Every member must have both Student ID Number and Name.' });
+      }
+      existing.members = normalizedMembers;
+      existing.student_id = normalizedMembers[0].student_id;
+      existing.student_name = normalizedMembers[0].student_name;
+    } else {
+      if (student_id !== undefined) existing.student_id = String(student_id).trim();
+      if (student_name !== undefined) existing.student_name = String(student_name).trim();
+    }
+
     existing.course = nextCourse;
     existing.year_sem = nextYearSem;
-    if (student_id !== undefined) existing.student_id = String(student_id).trim();
-    if (student_name !== undefined) existing.student_name = String(student_name).trim();
     if (title !== undefined) existing.title = String(title).trim();
     if (guide_name !== undefined) existing.guide_name = String(guide_name).trim();
     if (academic_year !== undefined) existing.academic_year = String(academic_year).trim();

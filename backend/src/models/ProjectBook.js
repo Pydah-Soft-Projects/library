@@ -22,6 +22,15 @@ const projectBookSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
+    members: {
+      type: [
+        {
+          student_id: { type: String, required: true, trim: true },
+          student_name: { type: String, required: true, trim: true }
+        }
+      ],
+      default: []
+    },
     title: {
       type: String,
       required: true,

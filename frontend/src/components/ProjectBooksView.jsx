@@ -83,11 +83,20 @@ export default function ProjectBooksView({
   const [isCustomCourse, setIsCustomCourse] = useState(false);
   const [isCustomYear, setIsCustomYear] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [sdmsFromPin, setSdmsFromPin] = useState('');
+  const [sdmsToPin, setSdmsToPin] = useState('');
+  const [isFetchingSdmsRange, setIsFetchingSdmsRange] = useState(false);
+  const [sdmsRangeError, setSdmsRangeError] = useState('');
+  const [sdmsSingleQuery, setSdmsSingleQuery] = useState('');
+  const [sdmsSingleResults, setSdmsSingleResults] = useState([]);
+  const [isSearchingSingleSdms, setIsSearchingSingleSdms] = useState(false);
+  const sdmsSingleDebounceRef = useRef(null);
+  const sdmsSingleAbortRef = useRef(null);
+  const memberLookupTimersRef = useRef({});
   const [formData, setFormData] = useState({
     course: allowedCourses[0] || 'M.Pharmacy',
     year_sem: COURSE_YEARS[allowedCourses[0] || 'M.Pharmacy'][0],
-    student_id: '',
-    student_name: '',
+    members: [{ student_id: '', student_name: '' }],
     title: '',
     guide_name: '',
     academic_year: '2025-26',
@@ -129,6 +138,11 @@ export default function ProjectBooksView({
 
   const handleOpenAdd = () => {
     setEditingId(null);
+    setSdmsFromPin('');
+    setSdmsToPin('');
+    setSdmsRangeError('');
+    setSdmsSingleQuery('');
+    setSdmsSingleResults([]);
     const defaultCourse = courseFilter !== 'All' && allowedCourses.includes(courseFilter)
       ? courseFilter
       : allowedCourses[0];
@@ -139,8 +153,7 @@ export default function ProjectBooksView({
     setFormData({
       course: defaultCourse,
       year_sem: defaultYear,
-      student_id: '',
-      student_name: '',
+      members: [{ student_id: '', student_name: '' }],
       title: '',
       guide_name: '',
       academic_year: academicYearFilter !== 'All' ? academicYearFilter : '2025-26',
@@ -151,19 +164,213 @@ export default function ProjectBooksView({
 
   const handleOpenEdit = (item) => {
     setEditingId(item.id || item._id);
+    setSdmsFromPin('');
+    setSdmsToPin('');
+    setSdmsRangeError('');
+    setSdmsSingleQuery('');
+    setSdmsSingleResults([]);
     const itemCourse = allowedCourses.includes(item.course) ? item.course : allowedCourses[0];
     const allowedYears = COURSE_YEARS[itemCourse] || ['4-1'];
+    const existingMembers = Array.isArray(item.members) && item.members.length > 0
+      ? item.members.map(m => ({ student_id: m.student_id || '', student_name: m.student_name || '' }))
+      : [{ student_id: item.student_id || '', student_name: item.student_name || '' }];
     setFormData({
       course: itemCourse,
       year_sem: allowedYears.includes(item.year_sem) ? item.year_sem : allowedYears[0],
-      student_id: item.student_id || '',
-      student_name: item.student_name || '',
+      members: existingMembers.slice(0, 5),
       title: item.title || '',
       guide_name: item.guide_name || '',
       academic_year: item.academic_year || '2025-26',
       library_id: item.library_id || activeLibraryId || ''
     });
     setIsFormOpen(true);
+  };
+
+  const handleMemberChange = (index, field, value) => {
+    setFormData(prev => ({
+      ...prev,
+      members: prev.members.map((m, idx) => (idx === index ? { ...m, [field]: value } : m))
+    }));
+
+    if (field === 'student_id') {
+      clearTimeout(memberLookupTimersRef.current[index]);
+      const pin = String(value || '').trim();
+      if (pin.length < 5) return;
+      memberLookupTimersRef.current[index] = setTimeout(async () => {
+        try {
+          const params = new URLSearchParams();
+          if (activeLibraryId) params.set('library_id', activeLibraryId);
+          const res = await fetch(apiUrl(`/api/sdms/students/${encodeURIComponent(pin)}?${params.toString()}`));
+          if (!res.ok) return;
+          const data = await res.json();
+          const st = data.student;
+          if (!st) return;
+          const resolvedName = String(st.name || st.student_name || '').trim();
+          const resolvedPin = String(st.pin_no || st.rollNo || pin).trim();
+          if (!resolvedName) return;
+          setFormData(prev => ({
+            ...prev,
+            members: prev.members.map((m, idx) => {
+              if (idx !== index) return m;
+              if (String(m.student_id || '').trim().toLowerCase() !== pin.toLowerCase()) return m;
+              return { ...m, student_id: resolvedPin, student_name: resolvedName };
+            })
+          }));
+        } catch {
+          // Ignore transient lookup errors during typing
+        }
+      }, 280);
+    }
+  };
+
+  const handleAddMember = () => {
+    setFormData(prev => {
+      if (prev.members.length >= 5) return prev;
+      return { ...prev, members: [...prev.members, { student_id: '', student_name: '' }] };
+    });
+  };
+
+  const handleRemoveMember = (index) => {
+    setFormData(prev => {
+      if (prev.members.length <= 1) return prev;
+      return { ...prev, members: prev.members.filter((_, idx) => idx !== index) };
+    });
+  };
+
+  const handleSingleSdmsSearch = (val) => {
+    setSdmsSingleQuery(val);
+    clearTimeout(sdmsSingleDebounceRef.current);
+    if (sdmsSingleAbortRef.current) sdmsSingleAbortRef.current.abort();
+
+    const q = val.trim();
+    if (!q || q.length < 2) {
+      setSdmsSingleResults([]);
+      setIsSearchingSingleSdms(false);
+      return;
+    }
+
+    setIsSearchingSingleSdms(true);
+    sdmsSingleDebounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      sdmsSingleAbortRef.current = controller;
+      try {
+        const params = new URLSearchParams({ search: q, limit: '15' });
+        if (activeLibraryId) params.set('library_id', activeLibraryId);
+        const res = await fetch(apiUrl(`/api/sdms/students?${params.toString()}`), {
+          signal: controller.signal
+        });
+        if (!res.ok) throw new Error('SDMS search failed');
+        const data = await res.json();
+        if (!controller.signal.aborted) {
+          setSdmsSingleResults(Array.isArray(data.students) ? data.students : []);
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') setSdmsSingleResults([]);
+      } finally {
+        if (sdmsSingleAbortRef.current === controller) setIsSearchingSingleSdms(false);
+      }
+    }, 120);
+  };
+
+  const handleSelectSdmsMember = (student) => {
+    const pin = String(student.pin_no || student.rollNo || '').trim();
+    const name = String(student.name || student.student_name || '').trim();
+    if (!pin) return;
+
+    setFormData(prev => {
+      const already = prev.members.some(m => String(m.student_id || '').trim().toLowerCase() === pin.toLowerCase());
+      if (already) {
+        if (onToastRef.current) onToastRef.current(`${name} (${pin}) is already in the team.`, 'info');
+        return prev;
+      }
+      const emptyIdx = prev.members.findIndex(m => !String(m.student_id || '').trim() && !String(m.student_name || '').trim());
+      if (emptyIdx !== -1) {
+        const updated = [...prev.members];
+        updated[emptyIdx] = { student_id: pin, student_name: name };
+        return { ...prev, members: updated };
+      }
+      if (prev.members.length >= 5) {
+        if (onToastRef.current) onToastRef.current('Maximum 5 members allowed per project book.', 'warning');
+        return prev;
+      }
+      return { ...prev, members: [...prev.members, { student_id: pin, student_name: name }] };
+    });
+    setSdmsSingleQuery('');
+    setSdmsSingleResults([]);
+  };
+
+  const handleFetchSdmsRange = async () => {
+    setSdmsRangeError('');
+    const fromClean = sdmsFromPin.trim().toUpperCase();
+    const toClean = sdmsToPin.trim().toUpperCase();
+    if (!fromClean) {
+      setSdmsRangeError('Enter starting Student PIN / Roll No.');
+      return;
+    }
+
+    let pinsToFetch = [];
+    if (!toClean || toClean === fromClean) {
+      pinsToFetch = [fromClean];
+    } else {
+      const mFrom = fromClean.match(/^(.*?)(\d+)$/);
+      const mTo = toClean.match(/^(.*?)(\d+)$/);
+      if (!mFrom || !mTo || mFrom[1] !== mTo[1]) {
+        setSdmsRangeError('From and To PINs must share the same prefix (e.g. 236T1A4310 to 236T1A4314).');
+        return;
+      }
+      const prefix = mFrom[1];
+      const startNum = parseInt(mFrom[2], 10);
+      const endNum = parseInt(mTo[2], 10);
+      const padLen = Math.max(mFrom[2].length, mTo[2].length);
+      if (endNum < startNum) {
+        setSdmsRangeError('To PIN must be greater than or equal to From PIN.');
+        return;
+      }
+      if (endNum - startNum + 1 > 5) {
+        setSdmsRangeError('Maximum 5 members allowed per project book.');
+        return;
+      }
+      for (let n = startNum; n <= endNum; n++) {
+        pinsToFetch.push(`${prefix}${String(n).padStart(padLen, '0')}`);
+      }
+    }
+
+    setIsFetchingSdmsRange(true);
+    try {
+      const fetched = await Promise.all(
+        pinsToFetch.map(async (pin) => {
+          try {
+            const params = new URLSearchParams();
+            if (activeLibraryId) params.set('library_id', activeLibraryId);
+            const res = await fetch(apiUrl(`/api/sdms/students/${encodeURIComponent(pin)}?${params.toString()}`));
+            if (!res.ok) return { student_id: pin, student_name: '', found: false };
+            const data = await res.json();
+            const st = data.student;
+            if (!st) return { student_id: pin, student_name: '', found: false };
+            return {
+              student_id: st.pin_no || st.rollNo || pin,
+              student_name: st.name || st.student_name || '',
+              found: true
+            };
+          } catch {
+            return { student_id: pin, student_name: '', found: false };
+          }
+        })
+      );
+
+      const foundCount = fetched.filter(f => f.found).length;
+      if (foundCount === 0) {
+        setSdmsRangeError('No matching SDMS students found for the entered PIN(s).');
+      } else {
+        setFormData(prev => ({
+          ...prev,
+          members: fetched.map(({ student_id, student_name }) => ({ student_id, student_name }))
+        }));
+        if (onToast) onToast(`Fetched ${foundCount} student(s) from SDMS.`, 'success');
+      }
+    } finally {
+      setIsFetchingSdmsRange(false);
+    }
   };
 
   const handleCourseChange = (newCourse) => {
@@ -177,8 +384,17 @@ export default function ProjectBooksView({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.student_id.trim() || !formData.student_name.trim() || !formData.title.trim() || !formData.guide_name.trim()) {
-      if (onToast) onToast('Please fill all required fields.', 'warning');
+    const cleanedMembers = (formData.members || []).map(m => ({
+      student_id: String(m.student_id || '').trim(),
+      student_name: String(m.student_name || '').trim()
+    }));
+    if (
+      cleanedMembers.length === 0 ||
+      cleanedMembers.some(m => !m.student_id || !m.student_name) ||
+      !formData.title.trim() ||
+      !formData.guide_name.trim()
+    ) {
+      if (onToast) onToast('Please fill all student member IDs, names, project title, and guide name.', 'warning');
       return;
     }
 
@@ -188,6 +404,9 @@ export default function ProjectBooksView({
       const method = editingId ? 'PUT' : 'POST';
       const payload = {
         ...formData,
+        members: cleanedMembers,
+        student_id: cleanedMembers[0].student_id,
+        student_name: cleanedMembers[0].student_name,
         library_id: lockedLibraryId || formData.library_id || activeLibraryId || null
       };
       const res = await fetch(url, {
@@ -230,6 +449,11 @@ export default function ProjectBooksView({
     }
   };
 
+  const getItemMembers = (item) => {
+    if (Array.isArray(item.members) && item.members.length > 0) return item.members;
+    return [{ student_id: item.student_id || '', student_name: item.student_name || '' }];
+  };
+
   const filteredBooks = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return projectBooks.filter(item => {
@@ -238,9 +462,14 @@ export default function ProjectBooksView({
       if (yearFilter !== 'All' && item.year_sem !== yearFilter) return false;
       if (academicYearFilter !== 'All' && (item.academic_year || '') !== academicYearFilter) return false;
       if (!q) return true;
+      const membersList = Array.isArray(item.members) && item.members.length > 0
+        ? item.members
+        : [{ student_id: item.student_id, student_name: item.student_name }];
       return (
-        String(item.student_id || '').toLowerCase().includes(q) ||
-        String(item.student_name || '').toLowerCase().includes(q) ||
+        membersList.some(m =>
+          String(m?.student_id || '').toLowerCase().includes(q) ||
+          String(m?.student_name || '').toLowerCase().includes(q)
+        ) ||
         String(item.title || '').toLowerCase().includes(q) ||
         String(item.guide_name || '').toLowerCase().includes(q) ||
         String(item.academic_year || '').toLowerCase().includes(q)
@@ -249,16 +478,19 @@ export default function ProjectBooksView({
   }, [projectBooks, allowedCourses, courseFilter, yearFilter, academicYearFilter, searchTerm]);
 
   const handleExportExcel = () => {
-    const rows = filteredBooks.map((item, idx) => ({
-      'S.No': idx + 1,
-      'Student ID Number': item.student_id,
-      'Name': item.student_name,
-      'Title': item.title,
-      'Guide Name': item.guide_name,
-      'Academic Year': item.academic_year || '—',
-      'Course': item.course,
-      'Year / Sem': item.year_sem
-    }));
+    const rows = filteredBooks.map((item, idx) => {
+      const membersList = getItemMembers(item);
+      return {
+        'S.No': idx + 1,
+        'Student ID Number': membersList.map(m => m.student_id).join(', '),
+        'Name': membersList.map(m => m.student_name).join(', '),
+        'Title': item.title,
+        'Guide Name': item.guide_name,
+        'Academic Year': item.academic_year || '—',
+        'Course': item.course,
+        'Year / Sem': item.year_sem
+      };
+    });
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Project Books');
@@ -421,7 +653,7 @@ export default function ProjectBooksView({
       {/* Add / Edit Modal */}
       {isFormOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-zinc-200 rounded-2xl shadow-xl w-full max-w-lg overflow-hidden">
+          <div className="bg-white border border-zinc-200 rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-zinc-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <BookMarked className="w-4 h-4 text-blue-600" />
@@ -539,29 +771,133 @@ export default function ProjectBooksView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Student ID Number *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.student_id}
-                    onChange={(e) => setFormData(prev => ({ ...prev, student_id: e.target.value }))}
-                    placeholder="e.g. 246T1S0001"
-                    className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-zinc-900 focus:outline-none focus:border-blue-600"
-                  />
+              {/* Group Members (1 to 5 Students) */}
+              <div className="p-3 bg-zinc-50/80 border border-zinc-200 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-zinc-800">
+                    Project Members ({formData.members.length}/5) *
+                  </label>
+                  {formData.members.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={handleAddMember}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Member</span>
+                    </button>
+                  )}
                 </div>
 
-                <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Student Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.student_name}
-                    onChange={(e) => setFormData(prev => ({ ...prev, student_name: e.target.value }))}
-                    placeholder="Enter student name"
-                    className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-zinc-900 focus:outline-none focus:border-blue-600"
-                  />
+                {/* Fetch 1-5 Students from SDMS by PIN Range */}
+                <div className="p-2.5 bg-blue-50/60 border border-blue-200 rounded-lg space-y-1.5">
+                  <div className="text-[11px] font-semibold text-blue-900">
+                    Fetch Members from SDMS (PIN Range, max 5)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                    <input
+                      type="text"
+                      value={sdmsFromPin}
+                      onChange={(e) => setSdmsFromPin(e.target.value)}
+                      placeholder="From PIN (e.g. 236T1A4310)"
+                      className="sm:col-span-4 px-2.5 py-1.5 border border-blue-200 rounded-lg bg-white text-zinc-900 font-mono text-[11px] focus:outline-none focus:border-blue-600"
+                    />
+                    <input
+                      type="text"
+                      value={sdmsToPin}
+                      onChange={(e) => setSdmsToPin(e.target.value)}
+                      placeholder="To PIN (optional)"
+                      className="sm:col-span-4 px-2.5 py-1.5 border border-blue-200 rounded-lg bg-white text-zinc-900 font-mono text-[11px] focus:outline-none focus:border-blue-600"
+                    />
+                    <button
+                      type="button"
+                      disabled={isFetchingSdmsRange}
+                      onClick={handleFetchSdmsRange}
+                      className="sm:col-span-4 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg font-semibold text-[11px] cursor-pointer"
+                    >
+                      {isFetchingSdmsRange ? 'Fetching...' : 'Fetch from SDMS'}
+                    </button>
+                  </div>
+                  {sdmsRangeError && (
+                    <div className="text-[11px] text-rose-600 font-medium">{sdmsRangeError}</div>
+                  )}
+                </div>
+
+                {/* Search & Add Individual Student from SDMS (Shuffled / Any PIN or Name) */}
+                <div className="relative space-y-1">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                    <input
+                      type="text"
+                      value={sdmsSingleQuery}
+                      onChange={(e) => handleSingleSdmsSearch(e.target.value)}
+                      placeholder="Search SDMS by PIN or Name to add team member (max 5)..."
+                      className="w-full pl-8 pr-3 py-1.5 border border-zinc-200 rounded-lg bg-white text-zinc-900 text-[11px] focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  {isSearchingSingleSdms && (
+                    <div className="text-[11px] text-zinc-400">Searching SDMS...</div>
+                  )}
+                  {sdmsSingleResults.length > 0 && (
+                    <div className="max-h-36 overflow-y-auto border border-blue-200 rounded-lg bg-white divide-y divide-zinc-100 shadow-sm">
+                      {sdmsSingleResults.map(st => {
+                        const pin = st.pin_no || st.rollNo;
+                        return (
+                          <button
+                            key={pin}
+                            type="button"
+                            onClick={() => handleSelectSdmsMember(st)}
+                            className="w-full text-left px-2.5 py-1.5 hover:bg-blue-50 flex items-center justify-between gap-2 text-[11px] cursor-pointer"
+                          >
+                            <div className="truncate">
+                              <span className="font-semibold text-zinc-900">{st.name}</span>{' '}
+                              <span className="font-mono text-blue-700">({pin})</span>
+                              {st.department && <span className="text-zinc-400"> • {st.department}</span>}
+                            </div>
+                            <span className="font-bold text-blue-600 shrink-0">+ Add</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {formData.members.map((member, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <span className="col-span-1 text-[11px] font-mono font-bold text-zinc-500 text-center">
+                        {idx + 1}.
+                      </span>
+                      <input
+                        type="text"
+                        required
+                        value={member.student_id}
+                        onChange={(e) => handleMemberChange(idx, 'student_id', e.target.value)}
+                        placeholder={`Student ${idx + 1} ID`}
+                        className="col-span-5 px-2.5 py-1.5 border border-zinc-200 rounded-lg bg-white text-zinc-900 font-mono focus:outline-none focus:border-blue-600"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={member.student_name}
+                        onChange={(e) => handleMemberChange(idx, 'student_name', e.target.value)}
+                        placeholder={`Student ${idx + 1} Name`}
+                        className="col-span-5 px-2.5 py-1.5 border border-zinc-200 rounded-lg bg-white text-zinc-900 focus:outline-none focus:border-blue-600"
+                      />
+                      {formData.members.length > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMember(idx)}
+                          className="col-span-1 p-1 text-zinc-400 hover:text-rose-600 flex justify-center cursor-pointer"
+                          title="Remove member"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <span className="col-span-1" />
+                      )}
+                    </div>
+                  ))}
                 </div>
               </div>
 
@@ -656,11 +992,25 @@ export default function ProjectBooksView({
                   </td>
                 </tr>
               ) : (
-                filteredBooks.map((item, idx) => (
-                  <tr key={item.id || item._id} className="hover:bg-blue-50/30 transition-colors">
+                filteredBooks.map((item, idx) => {
+                  const membersList = getItemMembers(item);
+                  return (
+                  <tr key={item.id || item._id} className="hover:bg-blue-50/30 transition-colors align-top">
                     <td className="py-3 px-4 font-mono text-zinc-500 font-semibold">{idx + 1}</td>
-                    <td className="py-3 px-4 font-mono font-semibold text-blue-700">{item.student_id}</td>
-                    <td className="py-3 px-4 font-semibold text-zinc-900">{item.student_name}</td>
+                    <td className="py-3 px-4 font-mono font-semibold text-blue-700 space-y-1">
+                      {membersList.map((m, mIdx) => (
+                        <div key={mIdx} className="whitespace-nowrap">
+                          {membersList.length > 1 ? `${mIdx + 1}. ` : ''}{m.student_id}
+                        </div>
+                      ))}
+                    </td>
+                    <td className="py-3 px-4 font-semibold text-zinc-900 space-y-1">
+                      {membersList.map((m, mIdx) => (
+                        <div key={mIdx}>
+                          {membersList.length > 1 ? `${mIdx + 1}. ` : ''}{m.student_name}
+                        </div>
+                      ))}
+                    </td>
                     <td className="py-3 px-4 text-zinc-800">{item.title}</td>
                     <td className="py-3 px-4 text-zinc-700 font-medium">{item.guide_name}</td>
                     <td className="py-3 px-4 font-mono font-semibold text-zinc-700">{item.academic_year || '—'}</td>
@@ -690,7 +1040,8 @@ export default function ProjectBooksView({
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
