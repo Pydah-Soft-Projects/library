@@ -1692,8 +1692,8 @@ export default function BookCreationView({
       {/* POPUP 1: CREATE BOOK MODAL (WITH SEQUENTIAL COPIES PREVIEW) */}
       {/* ============================================================ */}
       {isCreateBookModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 overflow-y-auto">
+          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-3xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
               <div>
                 <h3 className="font-bold text-base text-zinc-900">Create Book</h3>
@@ -1759,8 +1759,8 @@ export default function BookCreationView({
                 </div>
               </div>
 
-              {/* Dynamic Category & Total Copies */}
-              <div className="grid sm:grid-cols-2 gap-4">
+              {/* Dynamic Category, Total Copies & Starting Serial */}
+              <div className="grid sm:grid-cols-3 gap-4 items-start">
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="font-medium text-zinc-700">Category (Optional)</label>
@@ -1784,66 +1784,64 @@ export default function BookCreationView({
                       </option>
                     ))}
                   </select>
-                  <span className="text-[10px] text-zinc-400 mt-0.5 block">
+                  <span className="text-[10px] text-zinc-400 mt-1 block">
                     Optional. Default is General category.
                   </span>
                 </div>
 
-                                <div className="grid sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-medium text-zinc-700 mb-1">
-                      Total Copies to Generate *
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        required
-                        value={copies}
-                        onChange={(e) => setCopies(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                        className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 font-bold focus:outline-none focus:border-zinc-900"
-                      />
-                      <div className="flex items-center gap-1">
-                        {[1, 2, 4, 10].map(cnt => (
-                          <button
-                            key={cnt}
-                            type="button"
-                            onClick={() => setCopies(cnt)}
-                            className={`px-2 py-1 border rounded text-[11px] font-medium ${
-                              copies === cnt ? 'bg-zinc-900 text-white border-zinc-900' : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
-                            }`}
-                          >
-                            {cnt}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block font-medium text-zinc-700">
-                        Starting Serial / Accession *
-                      </label>
-                      {latestCatalogSerial > 0 && (
-                        <span className="text-[10px] text-blue-600 font-semibold">
-                          Next after #{latestCatalogSerial}
-                        </span>
-                      )}
-                    </div>
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">
+                    Total Copies to Generate *
+                  </label>
+                  <div className="flex items-center gap-1.5">
                     <input
                       type="number"
                       min="1"
+                      max="100"
                       required
-                      value={startSerial}
-                      onChange={(e) => setStartSerial(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                      className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs font-mono font-bold text-zinc-900 focus:outline-none focus:border-zinc-900"
+                      value={copies}
+                      onChange={(e) => setCopies(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                      className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 font-bold focus:outline-none focus:border-zinc-900"
                     />
-                    <span className="text-[10px] text-zinc-400 mt-0.5 block">
-                      Following from the end of catalog serial numbers
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {[1, 2, 4, 10].map(cnt => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => setCopies(cnt)}
+                          className={`px-2 py-1.5 border rounded text-[11px] font-medium ${
+                            copies === cnt ? 'bg-zinc-900 text-white border-zinc-900' : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+                          }`}
+                        >
+                          {cnt}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-medium text-zinc-700">
+                      Starting Serial / Accession *
+                    </label>
+                    {latestCatalogSerial > 0 && (
+                      <span className="text-[10px] text-blue-600 font-semibold whitespace-nowrap">
+                        Next after #{latestCatalogSerial}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={startSerial}
+                    onChange={(e) => setStartSerial(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs font-mono font-bold text-zinc-900 focus:outline-none focus:border-zinc-900"
+                  />
+                  <span className="text-[10px] text-zinc-400 mt-1 block">
+                    Following from the end of catalog serial numbers
+                  </span>
                 </div>
               </div>
 
@@ -1953,7 +1951,7 @@ export default function BookCreationView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block font-medium text-zinc-700 mb-1">Invoice No</label>
                     <input
@@ -1983,6 +1981,9 @@ export default function BookCreationView({
                       className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
                     />
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block font-medium text-zinc-700 mb-1">Pages</label>
                     <input
@@ -1993,9 +1994,6 @@ export default function BookCreationView({
                       className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
                     />
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
                     <label className="block font-medium text-zinc-700 mb-1">Cost (₹)</label>
                     <input
@@ -2017,16 +2015,17 @@ export default function BookCreationView({
                       className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
                     />
                   </div>
-                  <div>
-                    <label className="block font-medium text-zinc-700 mb-1">Remarks</label>
-                    <input
-                      type="text"
-                      value={remarks}
-                      onChange={(e) => setRemarks(e.target.value)}
-                      placeholder="Any remarks"
-                      className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
-                    />
-                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-medium text-zinc-700 mb-1">Remarks</label>
+                  <input
+                    type="text"
+                    value={remarks}
+                    onChange={(e) => setRemarks(e.target.value)}
+                    placeholder="Any remarks"
+                    className="w-full px-3 py-1.5 border border-zinc-200 rounded-lg text-xs bg-white"
+                  />
                 </div>
               </div>
 
