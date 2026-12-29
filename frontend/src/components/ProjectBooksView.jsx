@@ -14,20 +14,21 @@ import {
 import { apiUrl } from '../utils/basePath';
 
 const COURSE_YEARS = {
-  'M.Pharmacy': ['4-1', '4-2'],
+  'M.Pharmacy': ['2-1', '2-2', '3-1', '3-2', '4-1', '4-2'],
   'PharmD': ['5th Year'],
-  'B.Tech': ['4-1', '4-2'],
+  'B.Pharmacy': ['2-1', '2-2', '3-1', '3-2', '4-1', '4-2'],
+  'B.Tech': ['2-1', '2-2', '3-1', '3-2', '4-1', '4-2'],
   'Degree': ['5th Sem', '6th Sem', '3rd Year']
 };
 
-const ALL_COURSES = ['M.Pharmacy', 'PharmD', 'B.Tech', 'Degree'];
+const ALL_COURSES = ['M.Pharmacy', 'PharmD', 'B.Pharmacy', 'B.Tech', 'Degree'];
 
 const getAllowedCoursesForLib = (libObj, currentUser) => {
   const descriptor = libObj
     ? `${libObj.code || ''} ${libObj.name || ''}`.toLowerCase()
     : `${currentUser?.library_code || ''} ${currentUser?.library_name || ''}`.toLowerCase();
   if (!descriptor.trim()) return ALL_COURSES;
-  if (/pharm/.test(descriptor)) return ['M.Pharmacy', 'PharmD'];
+  if (/pharm/.test(descriptor)) return ['M.Pharmacy', 'PharmD', 'B.Pharmacy'];
   return ['B.Tech', 'Degree'];
 };
 
@@ -67,7 +68,7 @@ export default function ProjectBooksView({
       ? []
       : /pharm/.test(descriptor)
         ? ['B.Tech', 'Degree']
-        : ['M.Pharmacy', 'PharmD'];
+        : ['M.Pharmacy', 'PharmD', 'B.Pharmacy'];
     const merged = new Set(base);
     projectBooks.forEach(pb => {
       if (pb?.course && !disallowed.includes(pb.course)) {
@@ -291,10 +292,10 @@ export default function ProjectBooksView({
   }, [courseFilter, allowedCourses, projectBooks]);
 
   const subtitleText = allowedCourses.includes('M.Pharmacy') && !allowedCourses.includes('B.Tech')
-    ? 'Manage M.Pharmacy (4-1 & 4-2) and PharmD (5th Year) student project books'
+    ? 'Manage M.Pharmacy (4-1 & 4-2), B.Pharmacy (4-1 & 4-2), and PharmD (5th Year) student project books'
     : !allowedCourses.includes('M.Pharmacy') && allowedCourses.includes('B.Tech')
       ? 'Manage B.Tech (4-1 & 4-2) and Degree student project books'
-      : 'Manage M.Pharmacy, PharmD, B.Tech, and Degree student project books';
+      : 'Manage M.Pharmacy, B.Pharmacy, PharmD, B.Tech, and Degree student project books';
 
   return (
     <div className="space-y-6">

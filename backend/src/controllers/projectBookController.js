@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const ProjectBook = require('../models/ProjectBook');
 const Library = require('../models/Library');
 
-const PHARMACY_COURSES = ['M.Pharmacy', 'PharmD'];
+const PHARMACY_COURSES = ['M.Pharmacy', 'PharmD', 'B.Pharmacy'];
 const ENGG_COURSES = ['B.Tech', 'Degree'];
 
 function getDisallowedCoursesForLibrary(lib) {
