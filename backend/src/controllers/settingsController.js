@@ -10,6 +10,7 @@ const DEFAULT_SETTINGS = {
   library_name: 'Central Campus Academic Library',
   desk_email: 'circulation@college.edu.in',
   operating_hours: '08:30 AM – 08:00 PM (Mon – Sat)',
+  fine_free_periods: [],
   updated_by: 'Superadmin'
 };
 
@@ -68,6 +69,17 @@ async function updateSettings(req, res) {
       updated_at: new Date()
     };
 
+    if (Array.isArray(req.body.fine_free_periods)) {
+      updateData.fine_free_periods = req.body.fine_free_periods
+        .filter(p => p && p.from_date && p.to_date)
+        .map(p => ({
+          from_date: String(p.from_date).slice(0, 10),
+          to_date: String(p.to_date).slice(0, 10),
+          description: String(p.description || '').trim(),
+          created_at: p.created_at || new Date()
+        }));
+    }
+
     const updated = await Setting.findOneAndUpdate(
       { key: 'system_settings' },
       { $set: updateData },
@@ -94,8 +106,100 @@ async function updateSettings(req, res) {
   }
 }
 
+async function addFineFreePeriod(req, res) {
+  try {
+    const from_date = String(req.body?.from_date || '').slice(0, 10).trim();
+    const to_date = String(req.body?.to_date || '').slice(0, 10).trim();
+    const description = String(req.body?.description || '').trim();
+
+    if (!from_date || !to_date) {
+      return res.status(400).json({ error: 'From date and To date are required.' });
+    }
+    if (to_date < from_date) {
+      return res.status(400).json({ error: 'To date must be on or after From date.' });
+    }
+    if (!description) {
+      return res.status(400).json({ error: 'Description / reason is required.' });
+    }
+
+    const updated = await Setting.findOneAndUpdate(
+      { key: 'system_settings' },
+      {
+        $setOnInsert: { ...DEFAULT_SETTINGS },
+        $push: {
+          fine_free_periods: {
+            from_date,
+            to_date,
+            description,
+            created_at: new Date()
+          }
+        },
+        $set: {
+          updated_by: req.user?.fullName || req.user?.username || 'Librarian',
+          updated_at: new Date()
+        }
+      },
+      { new: true, upsert: true }
+    ).lean();
+
+    logAudit({
+      actor_id: req.user?.userId || 'ADMIN',
+      action_key: 'system.fine_free_period_add',
+      target_resource: 'SETTINGS',
+      payload: { from_date, to_date, description }
+    });
+
+    res.json({
+      message: `Fine-free period (${from_date} to ${to_date}) saved.`,
+      settings: {
+        id: updated._id ? updated._id.toString() : 'system_settings',
+        ...updated
+      }
+    });
+  } catch (err) {
+    console.error('Error adding fine-free period:', err);
+    res.status(500).json({ error: 'Failed to save fine-free period: ' + err.message });
+  }
+}
+
+async function deleteFineFreePeriod(req, res) {
+  try {
+    const { periodId } = req.params;
+    const updated = await Setting.findOneAndUpdate(
+      { key: 'system_settings' },
+      {
+        $pull: { fine_free_periods: { _id: periodId } },
+        $set: {
+          updated_by: req.user?.fullName || req.user?.username || 'Librarian',
+          updated_at: new Date()
+        }
+      },
+      { new: true }
+    ).lean();
+
+    logAudit({
+      actor_id: req.user?.userId || 'ADMIN',
+      action_key: 'system.fine_free_period_delete',
+      target_resource: 'SETTINGS',
+      payload: { periodId }
+    });
+
+    res.json({
+      message: 'Fine-free period removed.',
+      settings: updated
+        ? { id: updated._id ? updated._id.toString() : 'system_settings', ...updated }
+        : DEFAULT_SETTINGS
+    });
+  } catch (err) {
+    console.error('Error deleting fine-free period:', err);
+    res.status(500).json({ error: 'Failed to remove fine-free period: ' + err.message });
+  }
+}
+
 module.exports = {
   getSettings,
   updateSettings,
+  addFineFreePeriod,
+  deleteFineFreePeriod,
   DEFAULT_SETTINGS
 };

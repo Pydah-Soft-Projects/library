@@ -18,6 +18,7 @@ import {
   Search,
   BookMarked,
   BookCopy,
+  History,
   LogOut 
 } from 'lucide-react';
 
@@ -138,6 +139,11 @@ export default function Sidebar({
           icon: BarChart3
         },
         {
+          id: 'student_history',
+          label: 'History',
+          icon: History
+        },
+        {
           id: 'vendor_management',
           label: 'Vendor Management',
           icon: Store
@@ -197,7 +203,7 @@ export default function Sidebar({
                        (currentUser?.role || '').toLowerCase() === 'superadmin';
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'reference_books', 'students', 'reports', 'vendor_management', 'user_management', 'library_management', 'settings']
+    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'reference_books', 'students', 'reports', 'student_history', 'vendor_management', 'user_management', 'library_management', 'settings']
     : (() => {
         const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
           ? [...currentUser.permissions]
@@ -216,6 +222,9 @@ export default function Sidebar({
         }
         if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
           base.push('reports');
+        }
+        if ((base.includes('dashboard') || base.includes('book_issues_returns') || base.includes('reports')) && !base.includes('student_history')) {
+          base.push('student_history');
         }
         if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('vendor_management')) {
           base.push('vendor_management');

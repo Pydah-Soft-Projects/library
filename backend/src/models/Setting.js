@@ -36,6 +36,17 @@ const settingSchema = new mongoose.Schema(
       type: String,
       default: '08:30 AM – 08:00 PM (Mon – Sat)'
     },
+    fine_free_periods: {
+      type: [
+        {
+          from_date: { type: String, required: true, trim: true },
+          to_date: { type: String, required: true, trim: true },
+          description: { type: String, default: '', trim: true },
+          created_at: { type: Date, default: Date.now }
+        }
+      ],
+      default: []
+    },
     updated_by: {
       type: String,
       default: 'Superadmin'

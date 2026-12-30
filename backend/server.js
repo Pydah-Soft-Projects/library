@@ -253,6 +253,8 @@ app.get('/api/audit-logs', async (req, res) => {
 // 8. Institutional Settings & Lending Policies (Settings in MongoDB)
 app.get('/api/settings', settingsController.getSettings);
 app.put('/api/settings', settingsController.updateSettings);
+app.post('/api/settings/fine-free-periods', settingsController.addFineFreePeriod);
+app.delete('/api/settings/fine-free-periods/:periodId', settingsController.deleteFineFreePeriod);
 
 // 8b. Library Creation & College Mapping (Libraries in MongoDB, Colleges from SDMS)
 app.get('/api/libraries', libraryController.getLibraries);

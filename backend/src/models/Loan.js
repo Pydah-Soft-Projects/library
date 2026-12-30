@@ -71,6 +71,10 @@ const loanSchema = new mongoose.Schema(
     renewals_count: {
       type: Number,
       default: 0
+    },
+    collect_fine: {
+      type: Boolean,
+      default: true
     }
   },
   {

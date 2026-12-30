@@ -16,6 +16,7 @@ import AllBooksView from './components/AllBooksView';
 import BookIssuesReturnsView from './components/BookIssuesReturnsView';
 import StudentsDirectoryView from './components/StudentsDirectoryView';
 import ReportsView from './components/ReportsView';
+import StudentHistoryView from './components/StudentHistoryView';
 import VendorManagementView from './components/VendorManagementView';
 import UserManagementView from './components/UserManagementView';
 import LibraryCreationMappingView from './components/LibraryCreationMappingView';
@@ -779,6 +780,9 @@ export default function App() {
         if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
           base.push('reports');
         }
+        if ((base.includes('dashboard') || base.includes('book_issues_returns') || base.includes('reports')) && !base.includes('student_history')) {
+          base.push('student_history');
+        }
         if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('vendor_management')) {
           base.push('vendor_management');
         }
@@ -830,7 +834,8 @@ export default function App() {
             library_id: barcodeOrPayload.library_id || (!isSuperadmin ? currentUser?.library_id : null) || null,
             issue_date: barcodeOrPayload.issueDate || null,
             due_date: dueDateParam,
-            loan_days: barcodeOrPayload.durationDays
+            loan_days: barcodeOrPayload.durationDays,
+            collect_fine: barcodeOrPayload.collect_fine !== false
           })
         });
         const data = await res.json();
@@ -1829,6 +1834,7 @@ export default function App() {
               students={students}
               auditLogs={auditLogs}
               systemSettings={systemSettings}
+              onUpdateSystemSettings={setSystemSettings}
               currentUser={currentUser}
               libraries={libraries}
               lockedMemberType={currentTab === 'student_issues_returns' ? 'student' : currentTab === 'staff_issues_returns' ? 'faculty' : null}
@@ -1867,6 +1873,17 @@ export default function App() {
               fines={fines}
               libraries={libraries}
               currentUser={currentUser}
+            />
+          )}
+
+          {/* 4c2. Student Book History */}
+          {hasPagePrivilege('student_history') && currentTab === 'student_history' && (
+            <StudentHistoryView
+              loans={loans}
+              fines={fines}
+              systemSettings={systemSettings}
+              currentUser={currentUser}
+              authToken={authToken}
             />
           )}
 

@@ -4,8 +4,38 @@ import {
   ArrowLeftRight, Calendar, Clock, AlertTriangle,
   CheckCircle2, Search, Printer, Check, X, RefreshCw, 
   BookOpen, Layers, ShieldCheck, Database, Sparkles, ChevronRight, UserCheck,
-  FileSpreadsheet, UploadCloud, Download, AlertCircle, ListFilter
+  FileSpreadsheet, UploadCloud, Download, AlertCircle, ListFilter, Trash2
 } from 'lucide-react';
+
+const parseDateStartLocal = (dateStr) => {
+  if (!dateStr) return null;
+  const d = new Date(`${String(dateStr).slice(0, 10)}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+const getOverdueDaysWithFineFreePeriods = (dueDateObj, returnDateObj, fineFreePeriods = []) => {
+  if (!dueDateObj || !returnDateObj) return 0;
+  const dueDay = new Date(dueDateObj);
+  dueDay.setHours(0, 0, 0, 0);
+  const retDay = new Date(returnDateObj);
+  retDay.setHours(0, 0, 0, 0);
+  if (Number.isNaN(dueDay.getTime()) || Number.isNaN(retDay.getTime()) || retDay <= dueDay) return 0;
+  const periods = Array.isArray(fineFreePeriods) ? fineFreePeriods : [];
+  let effectiveDue = new Date(dueDay);
+  for (const period of periods) {
+    const fromDay = parseDateStartLocal(period?.from_date);
+    const toDay = parseDateStartLocal(period?.to_date);
+    if (!fromDay || !toDay || toDay < fromDay) continue;
+    if (effectiveDue >= fromDay && effectiveDue <= toDay) {
+      const graceEnd = new Date(toDay);
+      graceEnd.setDate(graceEnd.getDate() + 1);
+      if (retDay <= graceEnd) return 0;
+      effectiveDue = graceEnd;
+    }
+  }
+  if (retDay <= effectiveDue) return 0;
+  return Math.max(1, Math.ceil((retDay - effectiveDue) / (1000 * 60 * 60 * 24)));
+};
 import * as XLSX from 'xlsx';
 
 const isActiveLoan = loan =>
@@ -113,6 +143,7 @@ export default function BookIssuesReturnsView({
   students = [],
   auditLogs = [],
   systemSettings = {},
+  onUpdateSystemSettings,
   currentUser = null,
   libraries = [],
   lockedMemberType = null,
@@ -134,8 +165,77 @@ export default function BookIssuesReturnsView({
   const dailyFineRate = Number(systemSettings?.daily_fine_rate || 5.0);
   const maxBooksQuota = Number(systemSettings?.max_books_quota || 4);
   const maxRenewals = Number(systemSettings?.max_renewals || 2);
+  const fineFreePeriods = Array.isArray(systemSettings?.fine_free_periods) ? systemSettings.fine_free_periods : [];
   const isSuperadmin = (currentUser?.role || '').toLowerCase() === 'superadmin';
   const effectiveLibraryId = !isSuperadmin ? (currentUser?.library_id || '') : '';
+
+  const [isFineFreeModalOpen, setIsFineFreeModalOpen] = useState(false);
+  const [fineFreeFromDate, setFineFreeFromDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [fineFreeToDate, setFineFreeToDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [fineFreeDescription, setFineFreeDescription] = useState('');
+  const [isSavingFineFree, setIsSavingFineFree] = useState(false);
+
+  const handleAddFineFreePeriod = async (e) => {
+    e.preventDefault();
+    if (!fineFreeFromDate || !fineFreeToDate) {
+      onToast?.('Please select both From date and To date.', 'danger');
+      return;
+    }
+    if (fineFreeToDate < fineFreeFromDate) {
+      onToast?.('To date must be on or after From date.', 'danger');
+      return;
+    }
+    if (!fineFreeDescription.trim()) {
+      onToast?.('Please enter a description / reason.', 'danger');
+      return;
+    }
+    setIsSavingFineFree(true);
+    try {
+      const res = await fetch(apiUrl('/api/settings/fine-free-periods'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from_date: fineFreeFromDate,
+          to_date: fineFreeToDate,
+          description: fineFreeDescription.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onToast?.(data.error || 'Failed to save fine-free dates.', 'danger');
+        return;
+      }
+      if (data.settings && onUpdateSystemSettings) {
+        onUpdateSystemSettings(data.settings);
+      }
+      setFineFreeDescription('');
+      onToast?.(data.message || 'Fine-free dates saved.', 'success');
+    } catch {
+      onToast?.('Could not save fine-free dates.', 'danger');
+    } finally {
+      setIsSavingFineFree(false);
+    }
+  };
+
+  const handleDeleteFineFreePeriod = async (periodId) => {
+    if (!periodId) return;
+    try {
+      const res = await fetch(apiUrl(`/api/settings/fine-free-periods/${encodeURIComponent(periodId)}`), {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onToast?.(data.error || 'Failed to remove fine-free dates.', 'danger');
+        return;
+      }
+      if (data.settings && onUpdateSystemSettings) {
+        onUpdateSystemSettings(data.settings);
+      }
+      onToast?.('Fine-free date range removed.', 'info');
+    } catch {
+      onToast?.('Could not remove fine-free dates.', 'danger');
+    }
+  };
 
   // Prevent duplicate double-issue clicks
   const [isSubmittingIssue, setIsSubmittingIssue] = useState(false);
@@ -458,6 +558,7 @@ export default function BookIssuesReturnsView({
     d.setDate(d.getDate() + defaultLoanDays);
     return formatDateInput(d);
   });
+  const [collectFine, setCollectFine] = useState(true);
   const [issuedSlip, setIssuedSlip] = useState(null);
 
   // Live directory lookup for the selected patron type.
@@ -598,8 +699,8 @@ export default function BookIssuesReturnsView({
       return;
     }
 
-    if (durationPreset === 'manual' && (!manualDate || manualDate < todayDate)) {
-      if (onToast) onToast('Please select a valid end date that is today or later.', 'error');
+    if (durationPreset === 'manual' && (!manualDate || manualDate < (issueDateInput || todayDate))) {
+      if (onToast) onToast('Please select a valid due date that is on or after the issue date.', 'error');
       return;
     }
 
@@ -615,7 +716,8 @@ export default function BookIssuesReturnsView({
       library_id: effectiveLibraryId || null,
       issueDate: issueDateInput || todayDate,
       durationDays: durationPreset === 'manual' ? null : durationPreset,
-      manualDueDate: durationPreset === 'manual' ? manualDate : null
+      manualDueDate: durationPreset === 'manual' ? manualDate : null,
+      collect_fine: collectFine
     };
 
     setIsSubmittingIssue(true);
@@ -976,14 +1078,12 @@ export default function BookIssuesReturnsView({
 
   const overdueDays = (() => {
     if (!selectedLoanForReturn) return 0;
-    const effectiveReturn = customReturnDate ? new Date(customReturnDate) : new Date();
-    effectiveReturn.setHours(0, 0, 0, 0);
+    const effectiveReturn = customReturnDate ? new Date(`${customReturnDate}T00:00:00`) : new Date();
     const due = new Date(selectedLoanForReturn.dueDate || selectedLoanForReturn.due_date || effectiveReturn);
-    due.setHours(0, 0, 0, 0);
-    if (effectiveReturn <= due) return 0;
-    return Math.max(1, Math.ceil((effectiveReturn - due) / (1000 * 60 * 60 * 24)));
+    return getOverdueDaysWithFineFreePeriods(due, effectiveReturn, fineFreePeriods);
   })();
-  const isReturnOverdue = overdueDays > 0;
+  const isReturnFineExempt = selectedLoanForReturn?.collect_fine === false || selectedLoanForReturn?.collectFine === false;
+  const isReturnOverdue = overdueDays > 0 && !isReturnFineExempt;
   const estimatedFine = isReturnOverdue ? overdueDays * dailyFineRate : 0.0;
 
   // ==================== BULK CIRCULATION UPLOAD STATE ====================
@@ -1811,8 +1911,135 @@ export default function BookIssuesReturnsView({
             <FileSpreadsheet className="w-4 h-4 text-white" />
             <span>Bulk Excel Upload</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setIsFineFreeModalOpen(true)}
+            className="px-4 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 shadow-xs border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 cursor-pointer"
+            title="Configure fine-free dates with reason (no fine if due date falls in range)"
+          >
+            <Calendar className="w-4 h-4 text-amber-700" />
+            <span>Fine-Free Dates</span>
+            {fineFreePeriods.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-600 text-white">
+                {fineFreePeriods.length}
+              </span>
+            )}
+          </button>
         </div>
       </div>
+
+      {/* Fine-Free Dates (Holiday / Exemption) Modal */}
+      {isFineFreeModalOpen && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/50 overflow-y-auto animate-in fade-in duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsFineFreeModalOpen(false);
+          }}
+        >
+          <div className="bg-white border border-zinc-200 rounded-2xl shadow-lg w-full max-w-lg p-5 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
+              <div>
+                <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-amber-600" />
+                  <span>Fine-Free Dates (No Fine Window)</span>
+                </h2>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Students whose book return due date falls between these dates will not be charged an overdue fine.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFineFreeModalOpen(false)}
+                className="p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddFineFreePeriod} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">From Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={fineFreeFromDate}
+                    onChange={(e) => setFineFreeFromDate(e.target.value)}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">To Date *</label>
+                  <input
+                    type="date"
+                    required
+                    min={fineFreeFromDate}
+                    value={fineFreeToDate}
+                    onChange={(e) => setFineFreeToDate(e.target.value)}
+                    className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">Description / Reason *</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={fineFreeDescription}
+                  onChange={(e) => setFineFreeDescription(e.target.value)}
+                  placeholder="Enter why no fine should be collected between these dates (e.g. Pongal Holidays, Exam Break, College Fest)..."
+                  className="w-full px-3 py-2 border border-zinc-200 rounded-lg text-xs text-zinc-900 focus:outline-none focus:border-blue-600 resize-none"
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isSavingFineFree}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isSavingFineFree ? 'Saving...' : 'Save Fine-Free Dates'}</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="pt-3 border-t border-zinc-100 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                Active Fine-Free Date Ranges ({fineFreePeriods.length})
+              </div>
+              {fineFreePeriods.length === 0 ? (
+                <div className="text-xs text-zinc-400 py-3 text-center bg-zinc-50 rounded-lg border border-zinc-100">
+                  No fine-free date ranges configured yet.
+                </div>
+              ) : (
+                <div className="max-h-48 overflow-y-auto divide-y divide-zinc-100 border border-zinc-200 rounded-lg">
+                  {fineFreePeriods.map((period) => (
+                    <div key={period._id || `${period.from_date}-${period.to_date}`} className="p-2.5 flex items-start justify-between gap-2 text-xs bg-white">
+                      <div>
+                        <div className="font-mono font-semibold text-zinc-900">
+                          {period.from_date} → {period.to_date}
+                        </div>
+                        <div className="text-zinc-600 mt-0.5">{period.description}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteFineFreePeriod(period._id)}
+                        className="p-1 text-zinc-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                        title="Delete fine-free date range"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 2. Desk Form: Modal Popup Dialog for Issue, Return, and Bulk Upload */}
       {activeForm !== null && (
@@ -2113,10 +2340,11 @@ export default function BookIssuesReturnsView({
                             const loanId = String(loan._id || loan.id || '');
                             const dueRaw = loan.due_date || loan.dueDate;
                             const dueDateObj = dueRaw ? new Date(dueRaw) : null;
-                            const isOverdue = !returned && dueDateObj && !Number.isNaN(dueDateObj.getTime()) && dueDateObj < new Date();
-                            const overdueDaysForLoan = isOverdue
-                              ? Math.max(0, Math.ceil((Date.now() - dueDateObj.getTime()) / (1000 * 60 * 60 * 24)))
+                            const isFineExempt = loan.collect_fine === false || loan.collectFine === false;
+                            const overdueDaysForLoan = !returned && !isFineExempt && dueDateObj && !Number.isNaN(dueDateObj.getTime())
+                              ? getOverdueDaysWithFineFreePeriods(dueDateObj, new Date(), fineFreePeriods)
                               : 0;
+                            const isOverdue = overdueDaysForLoan > 0;
                             const liveFine = overdueDaysForLoan * dailyFineRate;
 
                             const matchedFine = (Array.isArray(fines) ? fines : []).find(f =>
@@ -2543,7 +2771,7 @@ export default function BookIssuesReturnsView({
                           <input
                             type="date"
                             required
-                            min={todayDate}
+                            min={issueDateInput || todayDate}
                             value={manualDate}
                             onChange={(e) => setManualDate(e.target.value)}
                             className="block w-full sm:w-auto px-3 py-2 border border-blue-200 rounded-lg text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15"
@@ -2979,10 +3207,11 @@ export default function BookIssuesReturnsView({
                       const loanId = String(loan._id || loan.id || '');
                       const dueRaw = loan.due_date || loan.dueDate;
                       const dueDateObj = dueRaw ? new Date(dueRaw) : null;
-                      const isOverdue = dueDateObj && !Number.isNaN(dueDateObj.getTime()) && dueDateObj < new Date();
-                      const overdueDaysForLoan = isOverdue
-                        ? Math.max(0, Math.ceil((Date.now() - dueDateObj.getTime()) / (1000 * 60 * 60 * 24)))
+                      const isFineExempt = loan.collect_fine === false || loan.collectFine === false;
+                      const overdueDaysForLoan = !isFineExempt && dueDateObj && !Number.isNaN(dueDateObj.getTime())
+                        ? getOverdueDaysWithFineFreePeriods(dueDateObj, new Date(), fineFreePeriods)
                         : 0;
+                      const isOverdue = overdueDaysForLoan > 0;
                       const liveFine = overdueDaysForLoan * dailyFineRate;
                       const matchedFine = (Array.isArray(fines) ? fines : []).find(f =>
                         f && (

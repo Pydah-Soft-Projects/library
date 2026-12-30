@@ -13,10 +13,39 @@ const bcrypt = require('bcryptjs');
 const db = require('../config/db');
 const { invalidateBooksCache } = require('./bookController');
 
+function parseDateStartLocal(dateStr) {
+  if (!dateStr) return null;
+  const d = new Date(`${String(dateStr).slice(0, 10)}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function calculateOverdueDaysWithFineFreePeriods(dueDayStart, returnDayStart, fineFreePeriods = []) {
+  if (!dueDayStart || !returnDayStart || returnDayStart <= dueDayStart) return 0;
+  const periods = Array.isArray(fineFreePeriods) ? fineFreePeriods : [];
+  let effectiveDue = new Date(dueDayStart);
+  for (const period of periods) {
+    const fromDay = parseDateStartLocal(period?.from_date);
+    const toDay = parseDateStartLocal(period?.to_date);
+    if (!fromDay || !toDay || toDay < fromDay) continue;
+    if (effectiveDue >= fromDay && effectiveDue <= toDay) {
+      const graceEnd = new Date(toDay);
+      graceEnd.setDate(graceEnd.getDate() + 1);
+      if (returnDayStart <= graceEnd) {
+        return 0;
+      }
+      effectiveDue = graceEnd;
+    }
+  }
+  if (returnDayStart <= effectiveDue) return 0;
+  const overdueMs = returnDayStart - effectiveDue;
+  return Math.max(1, Math.ceil(overdueMs / (1000 * 60 * 60 * 24)));
+}
+
 // 1. Issue Book to Patron (Persisted dynamically in MongoDB)
 async function issueBook(req, res) {
   try {
-    const { barcode, barcodes, books: reqBooks, patron_id, user_id, issue_date, due_date, loan_days, library_id } = req.body || {};
+    const { barcode, barcodes, books: reqBooks, patron_id, user_id, issue_date, due_date, loan_days, library_id, collect_fine, collectFine } = req.body || {};
+    const shouldCollectFine = collect_fine !== false && collectFine !== false;
     const patronType = String(req.body?.patron_type || 'student').trim().toLowerCase();
     if (!['student', 'faculty'].includes(patronType)) {
       return res.status(400).json({ error: 'Patron type must be student or faculty.' });
@@ -258,7 +287,8 @@ async function issueBook(req, res) {
         issue_date: issueDate,
         due_date: dueDateObj,
         status: 'Borrowed',
-        renewals_count: 0
+        renewals_count: 0,
+        collect_fine: shouldCollectFine
       });
 
       // Decrement book available count in MongoDB
@@ -293,6 +323,8 @@ async function issueBook(req, res) {
         dueDateFormatted,
         issue_date: issueDate.toISOString(),
         due_date: dueDateObj.toISOString(),
+        collect_fine: shouldCollectFine,
+        collectFine: shouldCollectFine,
         status: 'Borrowed',
         renewalsCount: 0
       });
@@ -365,23 +397,28 @@ async function returnBook(req, res) {
     returnDayStart.setHours(0, 0, 0, 0);
     const dueDayStart = new Date(dueDate);
     dueDayStart.setHours(0, 0, 0, 0);
-    if (returnDayStart > dueDayStart) {
+    if (loan.collect_fine !== false && returnDayStart > dueDayStart) {
       const settings = await Setting.findOne({ key: 'system_settings' }).lean();
       const dailyRate = settings?.daily_fine_rate || 5.0;
+      const overdueDays = calculateOverdueDaysWithFineFreePeriods(
+        dueDayStart,
+        returnDayStart,
+        settings?.fine_free_periods || []
+      );
 
-      const overdueMs = returnDayStart - dueDayStart;
-      const overdueDays = Math.max(1, Math.ceil(overdueMs / (1000 * 60 * 60 * 24)));
-      fineAmount = overdueDays * dailyRate;
+      if (overdueDays > 0) {
+        fineAmount = overdueDays * dailyRate;
 
-      fineDoc = await Fine.create({
-        loan_id: loan._id,
-        user_id: loan.user_id,
-        patron_id: loan.patron_id,
-        patron_name: loan.patron_name,
-        book_title: loan.book_title,
-        amount: fineAmount,
-        status: 'Unpaid'
-      });
+        fineDoc = await Fine.create({
+          loan_id: loan._id,
+          user_id: loan.user_id,
+          patron_id: loan.patron_id,
+          patron_name: loan.patron_name,
+          book_title: loan.book_title,
+          amount: fineAmount,
+          status: 'Unpaid'
+        });
+      }
     }
 
     // Restore book stock in MongoDB
@@ -731,7 +768,9 @@ async function getActiveLoans(req, res) {
         dueDateFormatted: dueDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
         returnDateFormatted: returnDateFormatted,
         status: l.status || 'Borrowed',
-        renewalsCount: l.renewals_count || 0
+        renewalsCount: l.renewals_count || 0,
+        collect_fine: l.collect_fine !== false,
+        collectFine: l.collect_fine !== false
       };
     });
 
