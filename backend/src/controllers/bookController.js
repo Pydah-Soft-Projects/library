@@ -1,18 +1,215 @@
 const mongoose = require('mongoose');
+const zlib = require('zlib');
 const Book = require('../models/Book');
 const Loan = require('../models/Loan');
 const Category = require('../models/Category');
 const Library = require('../models/Library');
 const { logAudit } = require('../services/auditService');
 
+const BOOKS_CACHE_TTL_MS = 5 * 60 * 1000;
+const booksCache = new Map();
+const inFlightBooksFetches = new Map();
 
+function invalidateBooksCache() {
+  booksCache.clear();
+}
+
+function sendCachedPayload(req, res, entry) {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Vary', 'Accept-Encoding');
+  if (acceptEncoding.includes('gzip') && entry.payloadGzip) {
+    res.setHeader('Content-Encoding', 'gzip');
+    return res.send(entry.payloadGzip);
+  }
+  return res.send(entry.payloadJson);
+}
+
+function formatBooksWithLoans(books, activeLoans) {
+  const normalizeCopyCode = value => String(value || '').trim().toLowerCase().replace(/[\s\-_]/g, '');
+  const borrowedCopyIndexesByBook = new Map();
+  const borrowedLoanIdsByBook = new Map();
+  const copiesByBook = new Map(books.map(book => [book._id.toString(), book.copies_detail || []]));
+
+  activeLoans.forEach(loan => {
+    const bookId = loan.book_id?.toString();
+    if (!bookId) return;
+    const individualCodes = [loan.accession, loan.book_barcode]
+      .filter(code => code && !/^\s*\d+\s*[-–]\s*\d+\s*$/.test(String(code)))
+      .map(normalizeCopyCode)
+      .filter(Boolean);
+    if (individualCodes.length === 0) return;
+    const loanIds = borrowedLoanIdsByBook.get(bookId) || new Set();
+    loanIds.add(loan._id.toString());
+    borrowedLoanIdsByBook.set(bookId, loanIds);
+    const copies = copiesByBook.get(bookId) || [];
+    if (copies.length === 0) return;
+    const identifiersForCopy = copy => [copy.accession, copy.barcode, copy.serial_no].map(normalizeCopyCode);
+    const accessionCode = individualCodes[0];
+    const barcodeCode = individualCodes[1] || '';
+    let matchedCopyIndex = copies.findIndex(copy =>
+      normalizeCopyCode(copy.accession) === accessionCode
+    );
+    if (matchedCopyIndex < 0) {
+      matchedCopyIndex = copies.findIndex(copy => identifiersForCopy(copy).includes(accessionCode));
+    }
+    if (matchedCopyIndex < 0 && barcodeCode) {
+      matchedCopyIndex = copies.findIndex(copy => identifiersForCopy(copy).includes(barcodeCode));
+    }
+    if (matchedCopyIndex < 0) return;
+    const borrowedIndexes = borrowedCopyIndexesByBook.get(bookId) || new Set();
+    borrowedIndexes.add(matchedCopyIndex);
+    borrowedCopyIndexesByBook.set(bookId, borrowedIndexes);
+  });
+
+  let totalCopies = 0;
+  let availableCopies = 0;
+
+  const formattedBooks = books.map(b => {
+    const total = Number(b.total || b.copies_detail?.length || 1);
+    const borrowedIndexes = borrowedCopyIndexesByBook.get(b._id.toString()) || new Set();
+    const hasCopyRecords = Array.isArray(b.copies_detail) && b.copies_detail.length > 0;
+    const copiesDetail = hasCopyRecords
+      ? b.copies_detail.map((copy, index) => {
+          const isBorrowed = borrowedIndexes.has(index);
+          return {
+            ...copy,
+            status: isBorrowed
+              ? 'Borrowed'
+              : ['Lost', 'Damaged'].includes(String(copy.status || '').trim())
+              ? copy.status
+              : 'Available'
+          };
+        })
+      : b.copies_detail || [];
+    const matchedBorrowedCount = hasCopyRecords
+      ? borrowedIndexes.size
+      : (borrowedLoanIdsByBook.get(b._id.toString()) || new Set()).size;
+    const available = Math.max(0, total - matchedBorrowedCount);
+
+    totalCopies += total;
+    availableCopies += available;
+
+    return {
+      id: b._id.toString(),
+      _id: b._id.toString(),
+      title: b.title,
+      title_id: b.title_id || b.titleId || '',
+      titleId: b.title_id || b.titleId || '',
+      author: b.author,
+      isbn: b.isbn,
+      category: b.category,
+      category_code: b.category_code,
+      accession: b.accession,
+      barcode: b.barcode,
+      shelf: b.shelf,
+      total: b.total,
+      available,
+      publisher: b.publisher,
+      edition: b.edition,
+      library_id: b.library_id ? b.library_id.toString() : null,
+      library_name: b.library_name || '',
+      library_code: b.library_code || '',
+      copies_detail: copiesDetail
+    };
+  });
+
+  return {
+    formattedBooks,
+    totalTitles: formattedBooks.length,
+    totalCopies,
+    availableCopies
+  };
+}
+
+async function buildUnfilteredBooksEntry(effectiveLibId) {
+  const query = {};
+  if (effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)) {
+    query.library_id = effectiveLibId;
+  }
+
+  const loanQuery = {
+    status: { $ne: 'Returned' },
+    return_date: null,
+    ...(query.library_id ? { library_id: query.library_id } : {})
+  };
+
+  const [books, activeLoans] = await Promise.all([
+    Book.find(query).sort({ created_at: -1 }).lean(),
+    Loan.find(loanQuery).select('book_id accession book_barcode').lean()
+  ]);
+
+  const { formattedBooks, totalTitles, totalCopies, availableCopies } = formatBooksWithLoans(books, activeLoans);
+
+  const responseObj = {
+    total: formattedBooks.length,
+    page: 1,
+    limit: formattedBooks.length,
+    totalPages: 1,
+    stats: {
+      totalTitles,
+      totalCopies,
+      availableCopies
+    },
+    books: formattedBooks
+  };
+
+  const payloadJson = JSON.stringify(responseObj);
+  const payloadGzip = zlib.gzipSync(Buffer.from(payloadJson, 'utf8'));
+  return {
+    payloadJson,
+    payloadGzip,
+    expiresAt: Date.now() + BOOKS_CACHE_TTL_MS
+  };
+}
+
+async function getOrLoadCachedBooksEntry(effectiveLibId) {
+  const cacheKey = effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId) ? String(effectiveLibId) : 'ALL';
+  const existing = booksCache.get(cacheKey);
+  if (existing && existing.expiresAt > Date.now()) {
+    return existing;
+  }
+
+  let promise = inFlightBooksFetches.get(cacheKey);
+  if (!promise) {
+    promise = buildUnfilteredBooksEntry(effectiveLibId)
+      .then(entry => {
+        booksCache.set(cacheKey, entry);
+        inFlightBooksFetches.delete(cacheKey);
+        return entry;
+      })
+      .catch(err => {
+        inFlightBooksFetches.delete(cacheKey);
+        throw err;
+      });
+    inFlightBooksFetches.set(cacheKey, promise);
+  }
+  return promise;
+}
+
+async function warmBooksCache() {
+  try {
+    const libs = await Library.find({}).select('_id').lean();
+    await getOrLoadCachedBooksEntry(null);
+    await Promise.all(libs.map(lib => getOrLoadCachedBooksEntry(lib._id.toString())));
+  } catch (err) {
+    console.warn('Books cache warmup skipped:', err.message);
+  }
+}
 
 async function getBooks(req, res) {
   try {
     const { q, category, available_only, page, limit, library_id } = req.query || {};
-    const query = {};
-
     const effectiveLibId = library_id || req.user?.library_id || null;
+    const isPaginated = page !== undefined || limit !== undefined;
+    const isUnfilteredCatalog = !q && (!category || category === 'All') && available_only !== 'true' && !isPaginated;
+
+    if (isUnfilteredCatalog) {
+      const entry = await getOrLoadCachedBooksEntry(effectiveLibId);
+      return sendCachedPayload(req, res, entry);
+    }
+
+    const query = {};
     if (effectiveLibId && mongoose.Types.ObjectId.isValid(effectiveLibId)) {
       query.library_id = effectiveLibId;
     }
@@ -39,123 +236,44 @@ async function getBooks(req, res) {
       query.available = { $gt: 0 };
     }
 
-    // Overall catalog stats via aggregation for instant counts without full scan payload
-    const stats = await Book.aggregate([
-      {
-        $group: {
-          _id: null,
-          totalTitles: { $sum: 1 },
-          totalCopies: { $sum: { $ifNull: ['$total', 1] } },
-          availableCopies: { $sum: { $ifNull: ['$available', '$total'] } }
-        }
-      }
-    ]);
-    const overallStats = stats[0] || { totalTitles: 0, totalCopies: 0, availableCopies: 0 };
-
-    const totalMatching = await Book.countDocuments(query);
-
-    let bookQuery = Book.find(query).sort({ created_at: -1 });
-
-    // Load by parts (sections) when page or limit is supplied
-    const isPaginated = page !== undefined || limit !== undefined;
     let pageNum = 1;
-    let limitNum = totalMatching;
-
+    let limitNum = 50;
+    let bookQuery = Book.find(query).sort({ created_at: -1 });
     if (isPaginated) {
       pageNum = Math.max(1, parseInt(page) || 1);
       limitNum = Math.max(1, Math.min(parseInt(limit) || 50, 200));
       bookQuery = bookQuery.skip((pageNum - 1) * limitNum).limit(limitNum);
     }
 
-    const books = await bookQuery.lean();
+    const loanQuery = {
+      status: { $ne: 'Returned' },
+      return_date: null,
+      ...(query.library_id ? { library_id: query.library_id } : {})
+    };
 
-    const activeLoans = books.length
-      ? await Loan.find({
-          book_id: { $in: books.map(book => book._id) },
-          status: { $ne: 'Returned' },
-          return_date: null
-        }).select('book_id accession book_barcode').lean()
-      : [];
-    const normalizeCopyCode = value => String(value || '').trim().toLowerCase().replace(/[\s\-_]/g, '');
-    const borrowedCopyIndexesByBook = new Map();
-    const borrowedLoanIdsByBook = new Map();
-    const copiesByBook = new Map(books.map(book => [book._id.toString(), book.copies_detail || []]));
-    activeLoans.forEach(loan => {
-      const bookId = loan.book_id?.toString();
-      if (!bookId) return;
-      const individualCodes = [loan.accession, loan.book_barcode]
-        .filter(code => code && !/^\s*\d+\s*[-–]\s*\d+\s*$/.test(String(code)))
-        .map(normalizeCopyCode)
-        .filter(Boolean);
-      if (individualCodes.length === 0) return;
-      const loanIds = borrowedLoanIdsByBook.get(bookId) || new Set();
-      loanIds.add(loan._id.toString());
-      borrowedLoanIdsByBook.set(bookId, loanIds);
-      const copies = copiesByBook.get(bookId) || [];
-      if (copies.length === 0) return;
-      const identifiersForCopy = copy => [copy.accession, copy.barcode, copy.serial_no].map(normalizeCopyCode);
-      const accessionCode = individualCodes[0];
-      const barcodeCode = individualCodes[1] || '';
-      let matchedCopyIndex = copies.findIndex(copy =>
-        normalizeCopyCode(copy.accession) === accessionCode
-      );
-      if (matchedCopyIndex < 0) {
-        matchedCopyIndex = copies.findIndex(copy => identifiersForCopy(copy).includes(accessionCode));
-      }
-      if (matchedCopyIndex < 0 && barcodeCode) {
-        matchedCopyIndex = copies.findIndex(copy => identifiersForCopy(copy).includes(barcodeCode));
-      }
-      if (matchedCopyIndex < 0) return;
-      const borrowedIndexes = borrowedCopyIndexesByBook.get(bookId) || new Set();
-      borrowedIndexes.add(matchedCopyIndex);
-      borrowedCopyIndexesByBook.set(bookId, borrowedIndexes);
-    });
+    const [stats, totalMatching, books, activeLoans] = await Promise.all([
+      Book.aggregate([
+        ...(query.library_id ? [{ $match: { library_id: new mongoose.Types.ObjectId(query.library_id) } }] : []),
+        {
+          $group: {
+            _id: null,
+            totalTitles: { $sum: 1 },
+            totalCopies: { $sum: { $ifNull: ['$total', 1] } },
+            availableCopies: { $sum: { $ifNull: ['$available', '$total'] } }
+          }
+        }
+      ]),
+      Book.countDocuments(query),
+      bookQuery.lean(),
+      Loan.find(loanQuery).select('book_id accession book_barcode').lean()
+    ]);
 
-    const formattedBooks = books.map(b => {
-      const total = Number(b.total || b.copies_detail?.length || 1);
-      const borrowedIndexes = borrowedCopyIndexesByBook.get(b._id.toString()) || new Set();
-      const hasCopyRecords = Array.isArray(b.copies_detail) && b.copies_detail.length > 0;
-      const copiesDetail = hasCopyRecords
-        ? b.copies_detail.map((copy, index) => {
-            const isBorrowed = borrowedIndexes.has(index);
-            return {
-              ...copy,
-              status: isBorrowed
-                ? 'Borrowed'
-                : ['Lost', 'Damaged'].includes(String(copy.status || '').trim())
-                ? copy.status
-                : 'Available'
-            };
-          })
-        : b.copies_detail || [];
-      const matchedBorrowedCount = hasCopyRecords
-        ? borrowedIndexes.size
-        : (borrowedLoanIdsByBook.get(b._id.toString()) || new Set()).size;
-      const available = Math.max(0, total - matchedBorrowedCount);
+    const overallStats = stats[0] || { totalTitles: 0, totalCopies: 0, availableCopies: 0 };
+    if (!isPaginated) {
+      limitNum = totalMatching;
+    }
 
-      return {
-      id: b._id.toString(),
-      _id: b._id.toString(),
-      title: b.title,
-      title_id: b.title_id || b.titleId || '',
-      titleId: b.title_id || b.titleId || '',
-      author: b.author,
-      isbn: b.isbn,
-      category: b.category,
-      category_code: b.category_code,
-      accession: b.accession,
-      barcode: b.barcode,
-      shelf: b.shelf,
-      total: b.total,
-      available,
-      publisher: b.publisher,
-      edition: b.edition,
-      library_id: b.library_id ? b.library_id.toString() : null,
-      library_name: b.library_name || '',
-      library_code: b.library_code || '',
-      copies_detail: copiesDetail
-      };
-    });
+    const { formattedBooks } = formatBooksWithLoans(books, activeLoans);
 
     res.json({
       total: totalMatching,
@@ -363,6 +481,7 @@ async function createBook(req, res) {
       }
     });
 
+    invalidateBooksCache();
     res.status(201).json({
       message: `Book created with ${finalCopiesDetail.length} sequential copies and serial numbers`,
       book: {
@@ -551,6 +670,7 @@ async function bulkCreateBooks(req, res) {
       }
     });
 
+    invalidateBooksCache();
     res.status(201).json({
       message: `Successfully imported ${createdBooks.length} books into the catalog`,
       imported_count: createdBooks.length,
@@ -570,6 +690,7 @@ async function updateBook(req, res) {
     if (!updated) {
       return res.status(404).json({ error: 'Book not found' });
     }
+    invalidateBooksCache();
     res.json({ message: 'Book updated successfully', book: updated });
   } catch (err) {
     console.error('Error updating book:', err);
@@ -584,6 +705,7 @@ async function deleteBook(req, res) {
     if (!deleted) {
       return res.status(404).json({ error: 'Book not found' });
     }
+    invalidateBooksCache();
     res.json({ message: 'Book deleted successfully' });
   } catch (err) {
     console.error('Error deleting book:', err);
@@ -673,5 +795,7 @@ module.exports = {
   createCategory,
   updateCategory,
   deleteCategory,
-  getLatestSerialEndpoint
+  getLatestSerialEndpoint,
+  invalidateBooksCache,
+  warmBooksCache
 };

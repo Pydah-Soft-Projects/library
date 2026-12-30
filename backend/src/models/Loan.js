@@ -78,6 +78,9 @@ const loanSchema = new mongoose.Schema(
   }
 );
 
+loanSchema.index({ status: 1, return_date: 1 });
+loanSchema.index({ library_id: 1, status: 1, return_date: 1 });
+
 loanSchema.set('toJSON', { virtuals: true });
 loanSchema.set('toObject', { virtuals: true });
 

@@ -411,7 +411,9 @@ export default function App() {
           });
 
           setBooks(loadedBooks);
-          try { localStorage.setItem('lm_books', JSON.stringify(loadedBooks)); } catch {}
+          setTimeout(() => {
+            try { localStorage.setItem('lm_books', JSON.stringify(loadedBooks)); } catch {}
+          }, 0);
         }
       })
       .catch(() => {});

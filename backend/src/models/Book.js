@@ -156,6 +156,8 @@ const bookSchema = new mongoose.Schema(
 );
 
 bookSchema.index({ accession: 1, library_id: 1 }, { unique: true });
+bookSchema.index({ created_at: -1 });
+bookSchema.index({ library_id: 1, created_at: -1 });
 
 bookSchema.set('toJSON', { virtuals: true });
 bookSchema.set('toObject', { virtuals: true });

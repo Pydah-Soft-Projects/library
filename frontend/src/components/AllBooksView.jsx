@@ -148,15 +148,27 @@ export default function AllBooksView({
   }, [libraryScopedBooks]);
 
   const libraryScopedIssuedCount = useMemo(() => {
-    return activeLoans.filter(loan => {
-      if (effectiveLibrary === 'All') return true;
-      const linkedBook = books.find(book =>
-        String(book.id || book._id || '') === String(loan.bookId || loan.book_id || '')
-      ) || books.find(book =>
-        String(book.title || '').trim().toLowerCase() === String(loan.bookTitle || loan.book_title || '').trim().toLowerCase()
-      );
-      return getBookLibraryId(linkedBook) === effectiveLibrary || String(loan.library_id || '') === effectiveLibrary;
-    }).length;
+    if (effectiveLibrary === 'All') return activeLoans.length;
+    const bookById = new Map();
+    const bookByTitle = new Map();
+    for (let i = 0; i < books.length; i++) {
+      const book = books[i];
+      const bid = String(book.id || book._id || '');
+      if (bid) bookById.set(bid, book);
+      const btitle = String(book.title || '').trim().toLowerCase();
+      if (btitle && !bookByTitle.has(btitle)) bookByTitle.set(btitle, book);
+    }
+    let count = 0;
+    for (let i = 0; i < activeLoans.length; i++) {
+      const loan = activeLoans[i];
+      const linkedBook =
+        bookById.get(String(loan.bookId || loan.book_id || '')) ||
+        bookByTitle.get(String(loan.bookTitle || loan.book_title || '').trim().toLowerCase());
+      if (getBookLibraryId(linkedBook) === effectiveLibrary || String(loan.library_id || '') === effectiveLibrary) {
+        count++;
+      }
+    }
+    return count;
   }, [activeLoans, books, effectiveLibrary]);
 
   const formatAccessionRange = (acc) => {

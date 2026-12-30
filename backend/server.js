@@ -8,6 +8,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
+const zlib = require('zlib');
 
 const authController = require('./src/controllers/authController');
 const bookController = require('./src/controllers/bookController');
@@ -55,6 +56,8 @@ if (mongoUri) {
         await Book.collection.dropIndex('accession_1').catch(() => {});
         await Book.syncIndexes();
       } catch {}
+      // Pre-warm in-memory books cache so initial catalog loads return immediately
+      bookController.warmBooksCache().catch(() => {});
     })
     .catch(err => {
       console.error('❌ MongoDB Connection Error:', err.message);
@@ -91,6 +94,28 @@ try {
 app.use(cors());
 app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
+app.use((req, res, next) => {
+  const originalJson = res.json.bind(res);
+  res.json = (body) => {
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    if (!acceptEncoding.includes('gzip') || res.getHeader('Content-Encoding')) {
+      return originalJson(body);
+    }
+    const jsonStr = JSON.stringify(body);
+    if (!jsonStr || jsonStr.length < 1024) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.send(jsonStr);
+    }
+    return zlib.gzip(Buffer.from(jsonStr, 'utf8'), (err, compressed) => {
+      if (err) return originalJson(body);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      return res.send(compressed);
+    });
+  };
+  next();
+});
 
 // 1. Health & Status
 app.get('/api/health', async (req, res) => {

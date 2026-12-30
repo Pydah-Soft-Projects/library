@@ -11,6 +11,7 @@ const sdmsService = require('../services/sdmsService');
 const hrmsService = require('../services/hrmsService');
 const bcrypt = require('bcryptjs');
 const db = require('../config/db');
+const { invalidateBooksCache } = require('./bookController');
 
 // 1. Issue Book to Patron (Persisted dynamically in MongoDB)
 async function issueBook(req, res) {
@@ -297,6 +298,7 @@ async function issueBook(req, res) {
       });
     }
 
+    invalidateBooksCache();
     res.status(201).json({
       message: createdLoans.length === 1
         ? `Book "${createdLoans[0].bookTitle}" successfully issued to ${patronName}.`
@@ -417,6 +419,7 @@ async function returnBook(req, res) {
 
     const returnDateFormatted = effectiveReturnDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
+    invalidateBooksCache();
     res.json({
       message: `Book "${loan.book_title}" returned successfully.`,
       reshelf_location: book?.shelf || 'Central Stack',
@@ -566,6 +569,7 @@ async function manualReturnBook(req, res) {
     });
 
     const formatDate = date => date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    invalidateBooksCache();
     return res.status(201).json({
       message: `Book "${book.title}" recorded as manually returned.`,
       loan: {
@@ -655,6 +659,7 @@ async function renewLoan(req, res) {
       }
     });
 
+    invalidateBooksCache();
     res.json({
       message: `Renewal approved (+15 Days) for "${loan.book_title}". New Due Date: ${newDueDateStr}`,
       loan: {
@@ -1039,6 +1044,7 @@ async function bulkImportCirculations(req, res) {
       payload: { count: createdLoans.length, errorsCount: errors.length }
     });
 
+    invalidateBooksCache();
     res.json({
       message: `Successfully imported ${createdLoans.length} circulation records.`,
       count: createdLoans.length,
