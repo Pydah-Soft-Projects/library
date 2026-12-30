@@ -92,10 +92,15 @@ export default function OpacView({
           key,
           title,
           author,
+          secondAuthor: b.second_author || '',
           category: b.category || 'General',
           shelf: b.shelf || 'Central Stack',
           isbn: b.isbn || '',
           publisher: b.publisher || '',
+          edition: b.edition || '',
+          callNo: b.call_no || '',
+          language: b.language || '',
+          accessionTokens: [],
           libraryName: b.library_name || '',
           libraryCode: b.library_code || '',
           total: 0,
@@ -106,6 +111,17 @@ export default function OpacView({
       entry.total += total;
       entry.available += available;
       if (!entry.isbn && b.isbn) entry.isbn = b.isbn;
+      if (!entry.secondAuthor && b.second_author) entry.secondAuthor = b.second_author;
+      if (!entry.callNo && b.call_no) entry.callNo = b.call_no;
+      if (b.accession) entry.accessionTokens.push(String(b.accession));
+      if (b.barcode) entry.accessionTokens.push(String(b.barcode));
+      if (Array.isArray(b.copies_detail)) {
+        b.copies_detail.forEach(cp => {
+          if (cp?.accession) entry.accessionTokens.push(String(cp.accession));
+          if (cp?.barcode) entry.accessionTokens.push(String(cp.barcode));
+          if (cp?.serial_no) entry.accessionTokens.push(String(cp.serial_no));
+        });
+      }
       if (entry.shelf === 'Central Stack' && b.shelf && b.shelf !== 'Central Stack') entry.shelf = b.shelf;
     });
     return Array.from(map.values()).sort((a, b) => a.title.localeCompare(b.title));
@@ -123,7 +139,7 @@ export default function OpacView({
       if (availabilityFilter === 'unavailable' && item.available > 0) return false;
       if (!rawQ) return true;
 
-      const haystackRaw = `${item.title} ${item.author} ${item.publisher} ${item.isbn} ${item.category}`.toLowerCase();
+      const haystackRaw = `${item.title} ${item.author} ${item.secondAuthor} ${item.publisher} ${item.isbn} ${item.category} ${item.shelf} ${item.callNo} ${item.edition} ${item.language} ${item.accessionTokens.join(' ')}`.toLowerCase();
       if (haystackRaw.includes(rawQ)) return true;
 
       const haystackNorm = normalize(haystackRaw);

@@ -53,8 +53,15 @@ export default function DashboardView({
   const metrics = [
     {
       label: 'All Books',
-      value: totalTitles.toLocaleString(),
-      sub: `${availableCopies.toLocaleString()} on shelf (${totalCopies.toLocaleString()} copies)`,
+      value: totalCopies.toLocaleString(),
+      sub: `${totalTitles.toLocaleString()} unique titles registered`,
+      tab: 'all_books',
+      highlight: false
+    },
+    {
+      label: 'Available Copies',
+      value: availableCopies.toLocaleString(),
+      sub: `of ${totalCopies.toLocaleString()} copies on shelf`,
       tab: 'all_books',
       highlight: false
     },

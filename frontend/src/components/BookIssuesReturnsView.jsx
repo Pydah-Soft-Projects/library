@@ -2419,7 +2419,9 @@ export default function BookIssuesReturnsView({
                                     <div className="min-w-0">
                                       <div className="font-semibold text-slate-900 truncate">
                                         {item.title}{' '}
-                                        <span className="font-mono text-[11px] text-blue-700 font-normal">#{item.bookNo}</span>
+                                        <span className="ml-1 inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                          Book No: #{item.bookNo}
+                                        </span>
                                       </div>
                                       <div className="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap mt-0.5">
                                         <span>Issued: {item.issueDate}</span>
@@ -3066,7 +3068,7 @@ export default function BookIssuesReturnsView({
                         <div>
                           <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider block">Book Title</span>
                           <span className="font-bold text-sm text-zinc-900 block mt-0.5">{selectedLoanForReturn.bookTitle}</span>
-                          <span className="font-mono text-[11px] text-blue-700 font-semibold mt-0.5 block">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 mt-1">
                             Book No: #{getSingleBookNumber(selectedLoanForReturn.accession || selectedLoanForReturn.bookBarcode)}
                           </span>
                         </div>
@@ -3270,7 +3272,10 @@ export default function BookIssuesReturnsView({
                             <div key={item.id} className="px-3 py-2 bg-white/80 flex items-center justify-between gap-3 text-xs">
                               <div className="min-w-0">
                                 <div className="font-semibold text-slate-900 truncate">
-                                  {item.title} <span className="font-mono text-[11px] text-blue-700 font-normal">#{item.bookNo}</span>
+                                  {item.title}{' '}
+                                  <span className="ml-1 inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                    Book No: #{item.bookNo}
+                                  </span>
                                 </div>
                                 <div className="text-[11px] text-slate-500 mt-0.5">
                                   Issued: {item.issueDate} • Due: {item.dueDate}
@@ -3351,7 +3356,7 @@ export default function BookIssuesReturnsView({
                               >
                                 <td className="py-3 px-3">
                                   <div className="font-bold text-zinc-900">{loan.bookTitle}</div>
-                                  <span className="font-mono text-[10px] text-zinc-500 font-medium">
+                                  <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                                     Book No: #{getSingleBookNumber(loan.accession || loan.bookBarcode)}
                                   </span>
                                   <span className="mt-0.5 block text-[10px] font-medium text-emerald-700">
@@ -4055,7 +4060,7 @@ export default function BookIssuesReturnsView({
                         >
                           <td className="py-3.5 px-3">
                             <div className="font-bold text-zinc-900">{loan.bookTitle}</div>
-                            <span className="font-mono text-[10px] text-zinc-500 font-medium">
+                            <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                               Book No: #{getSingleBookNumber(loan.accession || loan.bookBarcode)}
                             </span>
                             <span className="mt-0.5 block text-[10px] font-medium text-emerald-700">

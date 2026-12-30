@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import * as XLSX from 'xlsx';
 import { 
   BookOpen, Search, Plus, ArrowLeftRight, Edit3, 
-  Trash2, MapPin, List, LayoutGrid, X, Check,
+  Trash2, MapPin, List, LayoutGrid, X, Check, Download,
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
 } from 'lucide-react';
 
@@ -369,6 +370,39 @@ export default function AllBooksView({
     if (onToast) onToast(`Updated details for "${editingBook.title}"`, 'success');
   };
 
+  const handleExportAllBooksExcel = () => {
+    const rows = libraryScopedBooks.map((b, idx) => {
+      const total = b.total !== undefined && !Number.isNaN(Number(b.total))
+        ? Number(b.total)
+        : (Array.isArray(b.copies_detail) ? b.copies_detail.length : 1);
+      const avail = b.available !== undefined && !Number.isNaN(Number(b.available))
+        ? Number(b.available)
+        : total;
+      return {
+        'S.No': idx + 1,
+        'Book Title': b.title || '',
+        'Author': b.author || '',
+        'Book Number / Accession': b.accession || '',
+        'Category': b.category || 'General',
+        'Shelf & Rack': b.shelf || 'Central Stack',
+        'Publisher': b.publisher || '',
+        'Edition': b.edition || '',
+        'ISBN': b.isbn || '',
+        'Total Copies': total,
+        'Available Copies': avail,
+        'Issued Copies': Math.max(0, total - avail)
+      };
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 7 }, { wch: 40 }, { wch: 26 }, { wch: 20 }, { wch: 16 },
+      { wch: 18 }, { wch: 22 }, { wch: 16 }, { wch: 16 }, { wch: 13 }, { wch: 15 }, { wch: 13 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'All Books');
+    XLSX.writeFile(wb, `all_books_${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
   return (
     <div className="space-y-6">
       {/* Main Heading Only */}
@@ -382,13 +416,23 @@ export default function AllBooksView({
           </p>
         </div>
 
-        <button
-          onClick={() => onNavigate('book_creation')}
-          className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 self-start sm:self-auto shadow-xs"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Create Book</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handleExportAllBooksExcel}
+            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Excel (.xlsx)</span>
+          </button>
+          <button
+            onClick={() => onNavigate('book_creation')}
+            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Create Book</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards: Total Books, Issued Books, Available Copies */}
