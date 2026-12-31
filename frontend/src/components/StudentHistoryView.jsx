@@ -344,6 +344,24 @@ export default function StudentHistoryView({
     return studentHistory.records;
   }, [studentHistory.records, statusFilter]);
 
+  const listedStudentsTotals = useMemo(() => {
+    let issued = 0;
+    let carrying = 0;
+    let returned = 0;
+    let dues = 0;
+    for (const stu of students) {
+      const pin = stu.pin_no || stu.rollNo || stu.id;
+      const st = statsByPin.get(normalizePin(pin));
+      if (st) {
+        issued += st.issued;
+        carrying += st.carrying;
+        returned += st.returned;
+        dues += st.dues;
+      }
+    }
+    return { issued, carrying, returned, dues };
+  }, [students, statsByPin]);
+
   const handlePrint = () => {
     if (!selectedStudent) return;
     window.print();
@@ -780,12 +798,17 @@ export default function StudentHistoryView({
                   {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                 </span>
               </div>
-              <div className="text-[11px] text-zinc-500 mt-0.5">
-                Total Students: {total}
-                {collegeFilter ? ` • College: ${collegeFilter}` : ''}
-                {courseFilter ? ` • Course: ${courseFilter}` : ''}
-                {branchFilter ? ` • Branch: ${branchFilter}` : ''}
-                {yearFilter ? ` • Year: ${yearFilter}` : ''}
+              <div className="text-[11px] text-zinc-500 mt-0.5 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Total Students: {total}
+                  {collegeFilter ? ` • College: ${collegeFilter}` : ''}
+                  {courseFilter ? ` • Course: ${courseFilter}` : ''}
+                  {branchFilter ? ` • Branch: ${branchFilter}` : ''}
+                  {yearFilter ? ` • Year: ${yearFilter}` : ''}
+                </span>
+                <span className="font-mono font-bold text-zinc-900">
+                  Total Due: ₹{listedStudentsTotals.dues.toFixed(0)}
+                </span>
               </div>
             </div>
             <div className="overflow-x-auto">
@@ -870,6 +893,22 @@ export default function StudentHistoryView({
                     })
                   )}
                 </tbody>
+                {students.length > 0 && (
+                  <tfoot>
+                    <tr className="bg-zinc-50 border-t-2 border-zinc-300 text-xs font-bold text-zinc-900">
+                      <td colSpan={3} className="py-3 px-4 text-right uppercase tracking-wider text-[11px]">
+                        Total ({students.length} Students)
+                      </td>
+                      <td className="py-3 px-4 text-center font-mono">{listedStudentsTotals.issued}</td>
+                      <td className="py-3 px-4 text-center font-mono text-amber-700">{listedStudentsTotals.carrying}</td>
+                      <td className="py-3 px-4 text-center font-mono text-emerald-700">{listedStudentsTotals.returned}</td>
+                      <td className="py-3 px-4 text-right font-mono text-rose-700">
+                        ₹{listedStudentsTotals.dues.toFixed(0)}
+                      </td>
+                      <td className="py-3 px-4 no-print" />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
 
