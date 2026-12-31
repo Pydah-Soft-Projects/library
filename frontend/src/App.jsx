@@ -754,42 +754,53 @@ export default function App() {
   // Compute effective permissions for currently authenticated user / persona
   const isSuperadmin = (currentRole || '').toLowerCase() === 'superadmin' || 
                        (currentUser?.role || '').toLowerCase() === 'superadmin';
+  const hasCustomPerms = Boolean(currentUser?.custom_permissions);
 
   const matchedRole = roles.find(r => 
     (r.name || r.id || '').toLowerCase() === (currentRole || currentUser?.role || '').toLowerCase()
   );
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'reference_books', 'students', 'reports', 'vendor_management', 'user_management', 'library_management', 'settings']
-    : (() => {
-        const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
-          ? [...currentUser.permissions]
-          : [...(matchedRole?.page_privileges || matchedRole?.permissions || ['dashboard', 'all_books'])];
-        if (!base.includes('opac')) {
-          base.push('opac');
-        }
-        if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('project_books')) {
-          base.push('project_books');
-        }
-        if ((base.includes('book_issues_returns') || base.includes('all_books')) && !base.includes('reference_books')) {
-          base.push('reference_books');
-        }
-        if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
-          base.push('students');
-        }
-        if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
-          base.push('reports');
-        }
-        if ((base.includes('dashboard') || base.includes('book_issues_returns') || base.includes('reports')) && !base.includes('student_history')) {
-          base.push('student_history');
-        }
-        if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('vendor_management')) {
-          base.push('vendor_management');
-        }
-        return base;
-      })();
+    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'book_categories', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'reference_books', 'students', 'reports', 'student_history', 'vendor_management', 'user_management', 'library_management', 'settings']
+    : hasCustomPerms
+      ? (Array.isArray(currentUser?.permissions) ? [...currentUser.permissions] : [])
+      : (() => {
+          const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
+            ? [...currentUser.permissions]
+            : [...(matchedRole?.page_privileges || matchedRole?.permissions || ['dashboard', 'all_books'])];
+          if (!base.includes('opac')) {
+            base.push('opac');
+          }
+          if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('project_books')) {
+            base.push('project_books');
+          }
+          if ((base.includes('book_issues_returns') || base.includes('all_books')) && !base.includes('reference_books')) {
+            base.push('reference_books');
+          }
+          if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
+            base.push('students');
+          }
+          if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
+            base.push('reports');
+          }
+          if ((base.includes('dashboard') || base.includes('book_issues_returns') || base.includes('reports')) && !base.includes('student_history')) {
+            base.push('student_history');
+          }
+          if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('vendor_management')) {
+            base.push('vendor_management');
+          }
+          return base;
+        })();
 
-  const hasPagePrivilege = (pageId) => isSuperadmin || effectivePermissions.includes(pageId);
+  const hasPagePrivilege = (pageId) => {
+    if (isSuperadmin) return true;
+    if (effectivePermissions.includes(pageId)) return true;
+    if (!hasCustomPerms) {
+      if (pageId === 'book_categories') return effectivePermissions.includes('book_creation');
+      if (pageId === 'student_issues_returns' || pageId === 'staff_issues_returns') return effectivePermissions.includes('book_issues_returns');
+    }
+    return false;
+  };
 
   // Automatically redirect user if currentTab is outside their permitted page privileges
   useEffect(() => {
@@ -1790,7 +1801,7 @@ export default function App() {
           )}
 
           {/* 2. Create Book / Book Category */}
-          {hasPagePrivilege('book_creation') && (currentTab === 'book_creation' || currentTab === 'book_categories') && (
+          {((currentTab === 'book_creation' && hasPagePrivilege('book_creation')) || (currentTab === 'book_categories' && hasPagePrivilege('book_categories'))) && (
             <BookCreationView
               books={books}
               currentUser={currentUser}
@@ -1826,7 +1837,9 @@ export default function App() {
           )}
 
           {/* 4. Book Issues & Returns (All / Students Only / Staff Only) */}
-          {hasPagePrivilege('book_issues_returns') && (currentTab === 'book_issues_returns' || currentTab === 'student_issues_returns' || currentTab === 'staff_issues_returns' || currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines') && (
+          {((currentTab === 'student_issues_returns' && hasPagePrivilege('student_issues_returns')) ||
+            (currentTab === 'staff_issues_returns' && hasPagePrivilege('staff_issues_returns')) ||
+            ((currentTab === 'book_issues_returns' || currentTab === 'admin_circulation' || currentTab === 'admin_checked_out' || currentTab === 'admin_fines' || currentTab === 'student_my_books' || currentTab === 'student_my_fines') && hasPagePrivilege('book_issues_returns'))) && (
             <BookIssuesReturnsView
               books={books}
               loans={loans}

@@ -49,6 +49,11 @@ const hrmsUserRoleSchema = new mongoose.Schema(
       type: [String],
       default: []
     },
+    // True when page_privileges were explicitly edited/saved for this user
+    custom_permissions: {
+      type: Boolean,
+      default: false
+    },
     // Granular override map: e.g. { "settings": true, "book_creation": false }
     individual_overrides: {
       type: Map,

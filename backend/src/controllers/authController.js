@@ -30,6 +30,7 @@ function buildTokenPayload(authenticatedUser, isSuperadmin = false) {
     department: authenticatedUser.department,
     division: authenticatedUser.division,
     permissions: authenticatedUser.permissions,
+    custom_permissions: Boolean(authenticatedUser.custom_permissions),
     library_id: authenticatedUser.library_id || null,
     library_name: authenticatedUser.library_name || '',
     library_code: authenticatedUser.library_code || '',
@@ -143,6 +144,7 @@ async function login(req, res) {
           library_name: hrmsAssignment?.library_name || dbUser?.library_name || '',
           library_code: hrmsAssignment?.library_code || dbUser?.library_code || '',
           permissions,
+          custom_permissions: Boolean(hrmsAssignment?.custom_permissions),
           source: 'HRMS Live Direct Authentication'
         };
         authSource = 'HRMS';
@@ -280,6 +282,7 @@ async function ssoLogin(req, res) {
         library_name: hrmsAssignment.library_name || '',
         library_code: hrmsAssignment.library_code || '',
         permissions,
+        custom_permissions: Boolean(hrmsAssignment.custom_permissions),
         isSuperAdmin: isSuperadmin,
         source: 'CRM SSO (HRMS Role)'
       };
@@ -411,6 +414,7 @@ async function me(req, res) {
           library_name: assignment?.library_name || decoded.library_name || '',
           library_code: assignment?.library_code || decoded.library_code || '',
           permissions,
+          custom_permissions: Boolean(assignment?.custom_permissions),
           source: isSuperadmin ? 'CRM SSO Superadmin' : 'HRMS Live'
         }
       });
@@ -445,6 +449,7 @@ function refresh(req, res) {
       department: decoded.department,
       division: decoded.division,
       permissions: decoded.permissions,
+      custom_permissions: Boolean(decoded.custom_permissions),
       library_id: decoded.library_id || null,
       library_name: decoded.library_name || '',
       library_code: decoded.library_code || '',

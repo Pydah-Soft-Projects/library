@@ -201,45 +201,48 @@ export default function Sidebar({
 
   const isSuperadmin = (currentRole || '').toLowerCase() === 'superadmin' || 
                        (currentUser?.role || '').toLowerCase() === 'superadmin';
+  const hasCustomPerms = Boolean(currentUser?.custom_permissions);
 
   const effectivePermissions = isSuperadmin
-    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'reference_books', 'students', 'reports', 'student_history', 'vendor_management', 'user_management', 'library_management', 'settings']
-    : (() => {
-        const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
-          ? [...currentUser.permissions]
-          : [...(activeRoleObj?.page_privileges || ['dashboard', 'all_books'])];
-        if (!base.includes('opac')) {
-          base.push('opac');
-        }
-        if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('project_books')) {
-          base.push('project_books');
-        }
-        if ((base.includes('book_issues_returns') || base.includes('all_books')) && !base.includes('reference_books')) {
-          base.push('reference_books');
-        }
-        if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
-          base.push('students');
-        }
-        if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
-          base.push('reports');
-        }
-        if ((base.includes('dashboard') || base.includes('book_issues_returns') || base.includes('reports')) && !base.includes('student_history')) {
-          base.push('student_history');
-        }
-        if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('vendor_management')) {
-          base.push('vendor_management');
-        }
-        return base;
-      })();
+    ? ['dashboard', 'opac', 'book_creation', 'all_books', 'book_categories', 'project_books', 'book_issues_returns', 'student_issues_returns', 'staff_issues_returns', 'reference_books', 'students', 'reports', 'student_history', 'vendor_management', 'user_management', 'library_management', 'settings']
+    : hasCustomPerms
+      ? (Array.isArray(currentUser?.permissions) ? [...currentUser.permissions] : [])
+      : (() => {
+          const base = Array.isArray(currentUser?.permissions) && currentUser.permissions.length > 0
+            ? [...currentUser.permissions]
+            : [...(activeRoleObj?.page_privileges || ['dashboard', 'all_books'])];
+          if (!base.includes('opac')) {
+            base.push('opac');
+          }
+          if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('project_books')) {
+            base.push('project_books');
+          }
+          if ((base.includes('book_issues_returns') || base.includes('all_books')) && !base.includes('reference_books')) {
+            base.push('reference_books');
+          }
+          if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) {
+            base.push('students');
+          }
+          if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) {
+            base.push('reports');
+          }
+          if ((base.includes('dashboard') || base.includes('book_issues_returns') || base.includes('reports')) && !base.includes('student_history')) {
+            base.push('student_history');
+          }
+          if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('vendor_management')) {
+            base.push('vendor_management');
+          }
+          return base;
+        })();
 
   // Filter sections by role page privileges
   const isItemAllowed = (itemId) => {
     if (isSuperadmin) return true;
     if (itemId === 'book_categories') {
-      return effectivePermissions.includes('book_categories') || effectivePermissions.includes('book_creation');
+      return effectivePermissions.includes('book_categories') || (!hasCustomPerms && effectivePermissions.includes('book_creation'));
     }
     if (itemId === 'student_issues_returns' || itemId === 'staff_issues_returns') {
-      return effectivePermissions.includes(itemId) || effectivePermissions.includes('book_issues_returns');
+      return effectivePermissions.includes(itemId) || (!hasCustomPerms && effectivePermissions.includes('book_issues_returns'));
     }
     return effectivePermissions.includes(itemId);
   };

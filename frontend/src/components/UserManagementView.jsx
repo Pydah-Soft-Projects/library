@@ -5,15 +5,27 @@ import {
   Settings, Check, X, Shield, RefreshCw, Filter,
   ArrowRight, UserCheck, Key, AlertCircle, Building2,
   LayoutDashboard, BookOpen, ArrowLeftRight, CheckCircle2,
-  Trash2, Edit3, UserPlus, ExternalLink, Sparkles, UserMinus
+  Trash2, Edit3, UserPlus, ExternalLink, Sparkles, UserMinus,
+  GraduationCap, Tag, BookMarked, BookCopy, BarChart3, History, Store
 } from 'lucide-react';
 
 const PAGE_PRIVILEGES_LIST = [
   { id: 'dashboard', name: 'Dashboard', icon: LayoutDashboard, description: 'Overview metrics, live circulation statistics & activity feed' },
-  { id: 'book_creation', name: 'Create Book', icon: Plus, description: 'Accession book holdings with sequential barcodes' },
+  { id: 'opac', name: 'OPAC', icon: Search, description: 'Online Public Access Catalog for book & author availability search' },
+  { id: 'students', name: 'Students', icon: GraduationCap, description: 'College-scoped live SDMS student directory' },
+  { id: 'book_creation', name: 'Book Creation', icon: Plus, description: 'Accession book holdings with sequential barcodes' },
   { id: 'all_books', name: 'All Books', icon: BookOpen, description: 'Browse, search, edit & inspect physical library catalog' },
-  { id: 'book_issues_returns', name: 'Issues & Returns', icon: ArrowLeftRight, description: 'Issue 30-day loans, return books & process fines' },
+  { id: 'book_categories', name: 'Book Category', icon: Tag, description: 'Create and manage book categories' },
+  { id: 'project_books', name: 'Project Books', icon: BookMarked, description: 'Manage student project books across courses' },
+  { id: 'book_issues_returns', name: 'Issues & Returns (All)', icon: ArrowLeftRight, description: 'Issue loans, return books & process fines' },
+  { id: 'student_issues_returns', name: 'Issues & Returns (Students)', icon: GraduationCap, description: 'Student book issue and return desk' },
+  { id: 'staff_issues_returns', name: 'Issues & Returns (Staff)', icon: Users, description: 'Staff book issue and return desk' },
+  { id: 'reference_books', name: 'Reference Books', icon: BookCopy, description: 'Holiday reference book issues with optional fee checkmark' },
+  { id: 'reports', name: 'Reports', icon: BarChart3, description: 'Books taken, returned, and library circulation reports' },
+  { id: 'student_history', name: 'History', icon: History, description: 'Student book history, dues & individual/bulk print' },
+  { id: 'vendor_management', name: 'Vendor Management', icon: Store, description: 'Manage vendors, products & procurement costs' },
   { id: 'user_management', name: 'User Management', icon: Users, description: 'Map HRMS IDs, dynamic roles & user page privileges' },
+  { id: 'library_management', name: 'Library & Mapping', icon: Building2, description: 'Create libraries and map colleges' },
   { id: 'settings', name: 'Settings', icon: Settings, description: 'Library lending policies, tariffs & system configuration' }
 ];
 
@@ -25,6 +37,23 @@ const ROLE_COLORS = {
   cyan: 'bg-cyan-50 text-cyan-700 border-cyan-200',
   amber: 'bg-amber-50 text-amber-700 border-amber-200',
   rose: 'bg-rose-50 text-rose-700 border-rose-200'
+};
+
+const expandLegacyPermissions = (rawList) => {
+  const base = Array.isArray(rawList) ? [...rawList] : ['dashboard', 'all_books'];
+  if (!base.includes('opac')) base.push('opac');
+  if (base.includes('book_creation') && !base.includes('book_categories')) base.push('book_categories');
+  if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('project_books')) base.push('project_books');
+  if (base.includes('book_issues_returns')) {
+    if (!base.includes('student_issues_returns')) base.push('student_issues_returns');
+    if (!base.includes('staff_issues_returns')) base.push('staff_issues_returns');
+  }
+  if ((base.includes('book_issues_returns') || base.includes('all_books')) && !base.includes('reference_books')) base.push('reference_books');
+  if ((base.includes('book_issues_returns') || base.includes('user_management')) && !base.includes('students')) base.push('students');
+  if ((base.includes('dashboard') || base.includes('book_issues_returns')) && !base.includes('reports')) base.push('reports');
+  if ((base.includes('dashboard') || base.includes('book_issues_returns') || base.includes('reports')) && !base.includes('student_history')) base.push('student_history');
+  if ((base.includes('book_creation') || base.includes('all_books')) && !base.includes('vendor_management')) base.push('vendor_management');
+  return base;
 };
 
 export default function UserManagementView({ currentUser = null, libraries: propLibraries = [], onToast }) {
@@ -258,7 +287,8 @@ export default function UserManagementView({ currentUser = null, libraries: prop
           email: empEmail,
           role_name: userForm.role_name,
           library_id: userForm.library_id || null,
-          page_privileges: userForm.page_privileges
+          page_privileges: userForm.page_privileges,
+          custom_permissions: true
         })
       });
 
@@ -413,7 +443,9 @@ export default function UserManagementView({ currentUser = null, libraries: prop
     if (!changeRoleUser || !changeRoleUser.newRole) return;
 
     const targetRole = roles.find(r => r.name === changeRoleUser.newRole);
-    const newPrivileges = targetRole?.page_privileges || ['dashboard', 'all_books'];
+    const newPrivileges = Array.isArray(changeRoleUser.newPrivileges)
+      ? changeRoleUser.newPrivileges
+      : (targetRole?.page_privileges || ['dashboard', 'all_books']);
     const targetLibId = !isSuperadmin && currentUser?.library_id
       ? currentUser.library_id
       : (changeRoleUser.newLibraryId !== undefined ? changeRoleUser.newLibraryId : changeRoleUser.library_id);
@@ -429,7 +461,8 @@ export default function UserManagementView({ currentUser = null, libraries: prop
           department: changeRoleUser.department,
           role_name: changeRoleUser.newRole,
           library_id: targetLibId || null,
-          page_privileges: newPrivileges
+          page_privileges: newPrivileges,
+          custom_permissions: true
         })
       });
 
@@ -446,7 +479,8 @@ export default function UserManagementView({ currentUser = null, libraries: prop
             library_id: targetLib?.id || null,
             library_name: targetLib?.name || '',
             library_code: targetLib?.code || '',
-            page_privileges: newPrivileges
+            page_privileges: newPrivileges,
+            custom_permissions: true
           };
         }
         return u;
@@ -853,7 +887,18 @@ export default function UserManagementView({ currentUser = null, libraries: prop
                             <div className="flex items-center justify-end">
                               <button
                                 type="button"
-                                onClick={() => setChangeRoleUser({ ...user, newRole: user.role, newLibraryId: user.library_id || '' })}
+                                onClick={() => setChangeRoleUser({
+                                  ...user,
+                                  newRole: user.role,
+                                  newLibraryId: user.library_id || '',
+                                  newPrivileges: user.custom_permissions
+                                    ? [...(user.page_privileges || [])]
+                                    : expandLegacyPermissions(
+                                        Array.isArray(user.page_privileges) && user.page_privileges.length > 0
+                                          ? user.page_privileges
+                                          : ['dashboard', 'all_books']
+                                      )
+                                })}
                                 className="p-1.5 border border-zinc-200 hover:bg-zinc-100 text-zinc-700 rounded-lg transition-colors cursor-pointer"
                                 title={`Edit ${user.name}`}
                               >
@@ -1540,7 +1585,7 @@ export default function UserManagementView({ currentUser = null, libraries: prop
       {/* ============================================================ */}
       {changeRoleUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-2xl w-full p-6 space-y-4">
+          <div className="bg-white rounded-xl border border-zinc-200 shadow-md max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
               <div>
                 <h3 className="font-bold text-sm text-zinc-900">Edit User Role</h3>
@@ -1593,7 +1638,15 @@ export default function UserManagementView({ currentUser = null, libraries: prop
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            onChange={() => setChangeRoleUser({ ...changeRoleUser, newRole: r.name })}
+                            onChange={() => setChangeRoleUser({
+                              ...changeRoleUser,
+                              newRole: r.name,
+                              newPrivileges: expandLegacyPermissions(
+                                Array.isArray(r.page_privileges) && r.page_privileges.length > 0
+                                  ? r.page_privileges
+                                  : ['dashboard', 'all_books']
+                              )
+                            })}
                             className="mt-0.5 w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-0 cursor-pointer shrink-0"
                           />
                           <div className="min-w-0">
@@ -1605,6 +1658,69 @@ export default function UserManagementView({ currentUser = null, libraries: prop
                         </label>
                       );
                     })}
+                </div>
+              </div>
+
+              {/* All Pages Edit Option */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="font-medium text-zinc-700">
+                    Allowed Pages ({(changeRoleUser.newPrivileges || []).length} / {PAGE_PRIVILEGES_LIST.length})
+                  </label>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setChangeRoleUser({
+                        ...changeRoleUser,
+                        newPrivileges: PAGE_PRIVILEGES_LIST.map(p => p.id)
+                      })}
+                      className="text-blue-600 hover:underline font-semibold cursor-pointer"
+                    >
+                      Select All
+                    </button>
+                    <span className="text-zinc-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => setChangeRoleUser({
+                        ...changeRoleUser,
+                        newPrivileges: []
+                      })}
+                      className="text-zinc-500 hover:text-zinc-800 hover:underline font-medium cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-1 border border-zinc-100 rounded-lg p-2 bg-zinc-50/40">
+                  {PAGE_PRIVILEGES_LIST.map(p => {
+                    const currentPrivs = changeRoleUser.newPrivileges || [];
+                    const isPageChecked = currentPrivs.includes(p.id);
+                    const Icon = p.icon;
+                    return (
+                      <label
+                        key={p.id}
+                        className={`p-2 rounded-lg border flex items-center gap-2 cursor-pointer select-none transition-colors ${
+                          isPageChecked
+                            ? 'border-blue-500 bg-blue-50/50 text-zinc-900'
+                            : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isPageChecked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...currentPrivs, p.id]
+                              : currentPrivs.filter(x => x !== p.id);
+                            setChangeRoleUser({ ...changeRoleUser, newPrivileges: next });
+                          }}
+                          className="w-3.5 h-3.5 rounded border-zinc-300 text-blue-600 focus:ring-0 cursor-pointer shrink-0"
+                        />
+                        <Icon className={`w-3.5 h-3.5 shrink-0 ${isPageChecked ? 'text-blue-600' : 'text-zinc-400'}`} />
+                        <span className="font-medium truncate">{p.name}</span>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 

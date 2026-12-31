@@ -7,19 +7,24 @@ const Library = require('../models/Library');
 const bcrypt = require('bcryptjs');
 const { logAudit } = require('../services/auditService');
 
-// Available 6 Page Privileges in the system
+// Available Page Privileges in the system
 const PAGE_PRIVILEGES = [
   { id: 'dashboard', name: 'Dashboard', description: 'Overview metrics, live circulation statistics, and activity feed' },
   { id: 'opac', name: 'OPAC', description: 'Online Public Access Catalog for book & author availability search' },
-  { id: 'book_creation', name: 'Create Book', description: 'Accession and add new book holdings with barcodes' },
-  { id: 'all_books', name: 'All Books', description: 'Browse, search, edit, and inspect physical library catalog' },
-  { id: 'project_books', name: 'Project Books', description: 'Manage M.Pharmacy (4-1, 4-2) and PharmD (5th Year) project books' },
-  { id: 'book_issues_returns', name: 'Issues & Returns', description: 'Issue 30-day loans, return books, and manage fines' },
-  { id: 'reference_books', name: 'Reference Books', description: 'Holiday reference book issues with optional fee checkmark' },
   { id: 'students', name: 'Students', description: 'College-scoped live SDMS student directory' },
+  { id: 'book_creation', name: 'Book Creation', description: 'Accession and add new book holdings with barcodes' },
+  { id: 'all_books', name: 'All Books', description: 'Browse, search, edit, and inspect physical library catalog' },
+  { id: 'book_categories', name: 'Book Category', description: 'Create and manage book categories' },
+  { id: 'project_books', name: 'Project Books', description: 'Manage student project books across courses' },
+  { id: 'book_issues_returns', name: 'Issues & Returns (All)', description: 'Issue loans, return books, and manage fines' },
+  { id: 'student_issues_returns', name: 'Issues & Returns (Students)', description: 'Student book issue and return desk' },
+  { id: 'staff_issues_returns', name: 'Issues & Returns (Staff)', description: 'Staff book issue and return desk' },
+  { id: 'reference_books', name: 'Reference Books', description: 'Holiday reference book issues with optional fee checkmark' },
   { id: 'reports', name: 'Reports', description: 'Total books, books taken by students, and return reports' },
+  { id: 'student_history', name: 'History', description: 'Student book history, dues, and printable reports' },
   { id: 'vendor_management', name: 'Vendor Management', description: 'Manage vendors, purchased products, and procurement costs' },
   { id: 'user_management', name: 'User Management', description: 'HRMS employee directory, role assignments & page permissions' },
+  { id: 'library_management', name: 'Library & Mapping', description: 'Create libraries and map colleges' },
   { id: 'settings', name: 'Settings', description: 'Library lending policies, fine tariffs, and system settings' }
 ];
 
@@ -191,7 +196,7 @@ async function updateRole(req, res) {
     if (Array.isArray(page_privileges)) {
       await HrmsUserRole.updateMany(
         { role_name: role.name },
-        { $set: { page_privileges: role.permissions } }
+        { $set: { page_privileges: role.permissions, custom_permissions: true } }
       );
       await User.updateMany(
         { role: role.name },
@@ -264,7 +269,7 @@ async function deleteRole(req, res) {
 // Assign Role and Page Privileges to an HRMS User (without storing user records locally)
 async function assignRoleToHrmsUser(req, res) {
   try {
-    const { emp_no, role_name, page_privileges, library_id } = req.body || {};
+    const { emp_no, role_name, page_privileges, library_id, custom_permissions } = req.body || {};
 
     if (!emp_no || !role_name) {
       return res.status(400).json({ error: 'emp_no and role_name are required' });
@@ -290,9 +295,10 @@ async function assignRoleToHrmsUser(req, res) {
     // Verify role exists in Role collection
     const roleDoc = await Role.findOne({ name: { $regex: new RegExp(`^${cleanRoleName}$`, 'i') } });
     const roleDefaultPages = roleDoc ? roleDoc.permissions : ['dashboard', 'all_books'];
-    const assignedPages = Array.isArray(page_privileges) && page_privileges.length > 0 
-      ? page_privileges 
-      : roleDefaultPages;
+    const isCustomPermissions = Boolean(custom_permissions);
+    const assignedPages = isCustomPermissions && Array.isArray(page_privileges)
+      ? page_privileges
+      : (Array.isArray(page_privileges) && page_privileges.length > 0 ? page_privileges : roleDefaultPages);
 
     let resolvedLibrary = null;
     if (library_id && mongoose.Types.ObjectId.isValid(library_id)) {
@@ -309,6 +315,7 @@ async function assignRoleToHrmsUser(req, res) {
         emp_no: cleanEmpNo,
         role_name: roleDoc ? roleDoc.name : cleanRoleName,
         page_privileges: assignedPages,
+        custom_permissions: isCustomPermissions,
         library_id: resolvedLibrary ? resolvedLibrary._id : null,
         library_name: resolvedLibrary ? resolvedLibrary.name : '',
         library_code: resolvedLibrary ? resolvedLibrary.code : '',
@@ -434,6 +441,7 @@ async function getHrmsUserRoles(req, res) {
       map[a.emp_no] = {
         role_name: a.role_name,
         page_privileges: a.page_privileges || [],
+        custom_permissions: Boolean(a.custom_permissions),
         library_id: a.library_id ? a.library_id.toString() : null,
         library_name: a.library_name || '',
         library_code: a.library_code || '',
@@ -456,6 +464,7 @@ async function getHrmsUserRoles(req, res) {
         library_name: a.library_name || '',
         library_code: a.library_code || '',
         page_privileges: a.page_privileges || [],
+        custom_permissions: Boolean(a.custom_permissions),
         assigned_by: a.assigned_by,
         assigned_at: a.assigned_at,
         source: 'HRMS Live Direct'
