@@ -399,7 +399,13 @@ async function returnBook(req, res) {
     dueDayStart.setHours(0, 0, 0, 0);
     if (loan.collect_fine !== false && returnDayStart > dueDayStart) {
       const settings = await Setting.findOne({ key: 'system_settings' }).lean();
-      const dailyRate = settings?.daily_fine_rate || 5.0;
+      const libRates = Array.isArray(settings?.library_fine_rates) ? settings.library_fine_rates : [];
+      const matchedLibRate = loan.library_id
+        ? libRates.find(r => String(r.library_id) === String(loan.library_id))
+        : null;
+      const dailyRate = matchedLibRate !== undefined && matchedLibRate !== null
+        ? Number(matchedLibRate.daily_fine_rate)
+        : (settings?.daily_fine_rate ?? 5.0);
       const overdueDays = calculateOverdueDaysWithFineFreePeriods(
         dueDayStart,
         returnDayStart,

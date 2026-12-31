@@ -1,10 +1,12 @@
 import { apiUrl } from '../utils/basePath';
 import React, { useState, useEffect } from 'react';
-import { Save, Clock, Building2, ShieldCheck, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Save, Clock, Building2, ShieldCheck, CheckCircle2, RefreshCw, Plus, Trash2 } from 'lucide-react';
 
 export default function SettingsView({
   authToken,
   currentUser,
+  libraries = [],
+  onUpdateSystemSettings,
   onToast
 }) {
   // Read instant cached settings from localStorage to eliminate any flicker of default old data on reload
@@ -23,9 +25,15 @@ export default function SettingsView({
   const [maxBooksQuota, setMaxBooksQuota] = useState(initial?.max_books_quota ?? 4);
   const [maxRenewals, setMaxRenewals] = useState(initial?.max_renewals ?? 2);
 
+  const isSuperadmin = (currentUser?.role || '').toLowerCase() === 'superadmin';
   const [libraryName, setLibraryName] = useState(initial?.library_name || 'Central Campus Academic Library');
   const [deskEmail, setDeskEmail] = useState(initial?.desk_email || 'circulation@college.edu.in');
   const [operatingHours, setOperatingHours] = useState(initial?.operating_hours || '08:30 AM – 08:00 PM (Mon – Sat)');
+  const [libraryFineRates, setLibraryFineRates] = useState(() =>
+    Array.isArray(initial?.library_fine_rates) ? initial.library_fine_rates : []
+  );
+  const [selectedFineLibraryId, setSelectedFineLibraryId] = useState('');
+  const [selectedFineLibraryRate, setSelectedFineLibraryRate] = useState('1');
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastSynced, setLastSynced] = useState(null);
@@ -52,6 +60,8 @@ export default function SettingsView({
         if (s.library_name) setLibraryName(s.library_name);
         if (s.desk_email) setDeskEmail(s.desk_email);
         if (s.operating_hours) setOperatingHours(s.operating_hours);
+        if (Array.isArray(s.library_fine_rates)) setLibraryFineRates(s.library_fine_rates);
+        onUpdateSystemSettings?.(s);
 
         // Keep local storage in sync with live DB settings
         try {
@@ -88,7 +98,8 @@ export default function SettingsView({
       max_renewals: Number(maxRenewals),
       library_name: libraryName,
       desk_email: deskEmail,
-      operating_hours: operatingHours
+      operating_hours: operatingHours,
+      library_fine_rates: libraryFineRates
     };
 
     try {
@@ -105,6 +116,7 @@ export default function SettingsView({
       const data = await res.json();
       if (res.ok) {
         const updated = data.settings || payload;
+        onUpdateSystemSettings?.(updated);
         try {
           localStorage.setItem('lm_system_settings', JSON.stringify(updated));
         } catch {}
@@ -228,6 +240,128 @@ export default function SettingsView({
             </div>
           </div>
         </div>
+
+        {/* Superadmin: Library / College Fine Selection */}
+        {isSuperadmin && (
+          <div className="space-y-4 pt-2">
+            <div className="pb-2 border-b border-zinc-200 flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900 uppercase tracking-wider">
+                  College / Library Fine Selection
+                </h2>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Select a college library and assign its daily overdue fine rate (e.g. ₹1/day for Engineering, ₹2/day for Pharmacy).
+                </p>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3 items-end text-xs">
+              <div>
+                <label className="block font-medium text-zinc-700 mb-1">Select College / Library</label>
+                <select
+                  value={selectedFineLibraryId}
+                  onChange={(e) => {
+                    const libId = e.target.value;
+                    setSelectedFineLibraryId(libId);
+                    const existing = libraryFineRates.find(r => String(r.library_id) === String(libId));
+                    setSelectedFineLibraryRate(existing ? String(existing.daily_fine_rate) : String(dailyFineRate));
+                  }}
+                  className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white text-zinc-900 focus:outline-none focus:border-blue-600"
+                >
+                  <option value="">-- Choose Library / College --</option>
+                  {libraries.map(lib => (
+                    <option key={lib.id || lib._id} value={lib.id || lib._id}>
+                      {lib.name} ({lib.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-zinc-700 mb-1">Daily Fine Rate (₹ / Day)</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400">₹</span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={selectedFineLibraryRate}
+                    onChange={(e) => setSelectedFineLibraryRate(e.target.value)}
+                    placeholder="e.g. 1 or 2"
+                    className="w-full pl-7 pr-3 py-2 border border-zinc-200 rounded-lg text-zinc-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!selectedFineLibraryId) {
+                      onToast?.('Please select a library / college first.', 'danger');
+                      return;
+                    }
+                    const rateNum = Number(selectedFineLibraryRate);
+                    if (isNaN(rateNum) || rateNum < 0) {
+                      onToast?.('Please enter a valid fine rate (0 or higher).', 'danger');
+                      return;
+                    }
+                    const libObj = libraries.find(l => String(l.id || l._id) === String(selectedFineLibraryId));
+                    const nextEntry = {
+                      library_id: String(selectedFineLibraryId),
+                      library_name: libObj?.name || '',
+                      library_code: libObj?.code || '',
+                      daily_fine_rate: rateNum
+                    };
+                    setLibraryFineRates(prev => {
+                      const filtered = prev.filter(r => String(r.library_id) !== String(selectedFineLibraryId));
+                      return [...filtered, nextEntry];
+                    });
+                    onToast?.(`Assigned ₹${rateNum}/day fine to ${libObj?.name || 'library'}. Click "Save Changes" to apply.`, 'success');
+                  }}
+                  className="w-full sm:w-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Assign Fine Rate</span>
+                </button>
+              </div>
+            </div>
+
+            {libraryFineRates.length > 0 && (
+              <div className="border border-zinc-200 rounded-xl overflow-hidden">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-zinc-200 bg-zinc-50 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      <th className="py-2.5 px-3">Library / College</th>
+                      <th className="py-2.5 px-3">Code</th>
+                      <th className="py-2.5 px-3 text-right">Assigned Fine Rate</th>
+                      <th className="py-2.5 px-3 text-right">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {libraryFineRates.map((item) => (
+                      <tr key={item.library_id} className="bg-white">
+                        <td className="py-2.5 px-3 font-semibold text-zinc-900">{item.library_name || item.library_id}</td>
+                        <td className="py-2.5 px-3 font-mono text-zinc-600">{item.library_code || '—'}</td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-blue-700">₹{Number(item.daily_fine_rate).toFixed(2)} / day</td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setLibraryFineRates(prev => prev.filter(r => String(r.library_id) !== String(item.library_id)))}
+                            className="p-1 text-zinc-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                            title="Reset to default fine rate"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Institutional Profile */}
         <div className="space-y-4 pt-2">

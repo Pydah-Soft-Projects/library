@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS = {
   desk_email: 'circulation@college.edu.in',
   operating_hours: '08:30 AM – 08:00 PM (Mon – Sat)',
   fine_free_periods: [],
+  library_fine_rates: [],
   updated_by: 'Superadmin'
 };
 
@@ -77,6 +78,17 @@ async function updateSettings(req, res) {
           to_date: String(p.to_date).slice(0, 10),
           description: String(p.description || '').trim(),
           created_at: p.created_at || new Date()
+        }));
+    }
+
+    if (Array.isArray(req.body.library_fine_rates)) {
+      updateData.library_fine_rates = req.body.library_fine_rates
+        .filter(r => r && r.library_id && !isNaN(Number(r.daily_fine_rate)))
+        .map(r => ({
+          library_id: String(r.library_id).trim(),
+          library_name: String(r.library_name || '').trim(),
+          library_code: String(r.library_code || '').trim(),
+          daily_fine_rate: Math.max(0, Number(r.daily_fine_rate))
         }));
     }
 

@@ -47,6 +47,17 @@ const settingSchema = new mongoose.Schema(
       ],
       default: []
     },
+    library_fine_rates: {
+      type: [
+        {
+          library_id: { type: String, required: true, trim: true },
+          library_name: { type: String, default: '', trim: true },
+          library_code: { type: String, default: '', trim: true },
+          daily_fine_rate: { type: Number, required: true, min: 0 }
+        }
+      ],
+      default: []
+    },
     updated_by: {
       type: String,
       default: 'Superadmin'

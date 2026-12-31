@@ -162,12 +162,18 @@ export default function BookIssuesReturnsView({
 }) {
   // Read institutional policies from Settings Page
   const defaultLoanDays = Number(systemSettings?.default_loan_days || 30);
-  const dailyFineRate = Number(systemSettings?.daily_fine_rate || 5.0);
   const maxBooksQuota = Number(systemSettings?.max_books_quota || 4);
   const maxRenewals = Number(systemSettings?.max_renewals || 2);
   const fineFreePeriods = Array.isArray(systemSettings?.fine_free_periods) ? systemSettings.fine_free_periods : [];
   const isSuperadmin = (currentUser?.role || '').toLowerCase() === 'superadmin';
   const effectiveLibraryId = !isSuperadmin ? (currentUser?.library_id || '') : '';
+  const libraryFineRates = Array.isArray(systemSettings?.library_fine_rates) ? systemSettings.library_fine_rates : [];
+  const matchedLibFine = effectiveLibraryId
+    ? libraryFineRates.find(r => String(r.library_id) === String(effectiveLibraryId))
+    : null;
+  const dailyFineRate = matchedLibFine !== undefined && matchedLibFine !== null
+    ? Number(matchedLibFine.daily_fine_rate)
+    : Number(systemSettings?.daily_fine_rate ?? 5.0);
 
   const [isFineFreeModalOpen, setIsFineFreeModalOpen] = useState(false);
   const [fineFreeFromDate, setFineFreeFromDate] = useState(() => new Date().toISOString().split('T')[0]);

@@ -72,7 +72,13 @@ export default function StudentHistoryView({
 }) {
   const isSuperadmin = (currentUser?.role || '').toLowerCase() === 'superadmin';
   const effectiveLibraryId = !isSuperadmin && currentUser?.library_id ? String(currentUser.library_id) : '';
-  const dailyFineRate = Number(systemSettings?.daily_fine_rate || 5.0);
+  const libraryFineRates = Array.isArray(systemSettings?.library_fine_rates) ? systemSettings.library_fine_rates : [];
+  const matchedLibFine = effectiveLibraryId
+    ? libraryFineRates.find(r => String(r.library_id) === String(effectiveLibraryId))
+    : null;
+  const dailyFineRate = matchedLibFine !== undefined && matchedLibFine !== null
+    ? Number(matchedLibFine.daily_fine_rate)
+    : Number(systemSettings?.daily_fine_rate ?? 5.0);
   const fineFreePeriods = Array.isArray(systemSettings?.fine_free_periods) ? systemSettings.fine_free_periods : [];
 
   // Directory state (matching Students page)
@@ -347,22 +353,79 @@ export default function StudentHistoryView({
     <div className="space-y-5">
       <style>{`
         @media print {
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
           body * {
             visibility: hidden !important;
           }
           #student-history-printable,
-          #student-history-printable * {
+          #student-history-printable *,
+          #student-history-all-printable,
+          #student-history-all-printable * {
             visibility: visible !important;
           }
-          #student-history-printable {
+          #student-history-printable,
+          #student-history-all-printable {
             position: absolute !important;
             left: 0 !important;
             top: 0 !important;
             width: 100% !important;
+            max-width: 100% !important;
             background: #fff !important;
-            padding: 16px !important;
+            padding: 0 !important;
+            margin: 0 !important;
             box-shadow: none !important;
             border: none !important;
+            border-radius: 0 !important;
+            overflow: visible !important;
+          }
+          #student-history-printable .overflow-x-auto,
+          #student-history-all-printable .overflow-x-auto {
+            overflow: visible !important;
+          }
+          #student-history-printable table,
+          #student-history-all-printable table {
+            width: 100% !important;
+            border-collapse: collapse !important;
+            table-layout: auto !important;
+            font-size: 10px !important;
+            line-height: 1.3 !important;
+          }
+          #student-history-printable thead,
+          #student-history-all-printable thead {
+            display: table-header-group !important;
+          }
+          #student-history-printable tr,
+          #student-history-all-printable tr {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          #student-history-printable th,
+          #student-history-all-printable th {
+            background: #f1f5f9 !important;
+            color: #0f172a !important;
+            font-size: 9px !important;
+            font-weight: 700 !important;
+            padding: 5px 6px !important;
+            border: 1px solid #94a3b8 !important;
+            white-space: normal !important;
+            vertical-align: middle !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          #student-history-printable td,
+          #student-history-all-printable td {
+            padding: 5px 6px !important;
+            border: 1px solid #cbd5e1 !important;
+            vertical-align: middle !important;
+            word-break: break-word !important;
+          }
+          .print-only-header {
+            display: block !important;
+            padding: 0 0 8px 0 !important;
+            border-bottom: none !important;
           }
           .no-print {
             display: none !important;
@@ -382,14 +445,26 @@ export default function StudentHistoryView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={fetchStudents}
-          className="px-3.5 py-2 border border-zinc-200 bg-white hover:bg-zinc-50 rounded-xl text-xs font-semibold text-zinc-700 flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {!selectedStudent && (
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print Report</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={fetchStudents}
+            className="px-3.5 py-2 border border-zinc-200 bg-white hover:bg-zinc-50 rounded-xl text-xs font-semibold text-zinc-700 flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {/* Selected Individual Student View */}
@@ -697,7 +772,22 @@ export default function StudentHistoryView({
           </div>
 
           {/* All Scoped Students Table */}
-          <div className="bg-white border border-zinc-200 rounded-2xl shadow-2xs overflow-hidden no-print">
+          <div id="student-history-all-printable" className="bg-white border border-zinc-200 rounded-2xl shadow-2xs overflow-hidden">
+            <div className="hidden print-only-header px-4 py-3 border-b border-zinc-200">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-zinc-900">Student Book History Report</h2>
+                <span className="text-xs font-mono text-zinc-600">
+                  {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </span>
+              </div>
+              <div className="text-[11px] text-zinc-500 mt-0.5">
+                Total Students: {total}
+                {collegeFilter ? ` • College: ${collegeFilter}` : ''}
+                {courseFilter ? ` • Course: ${courseFilter}` : ''}
+                {branchFilter ? ` • Branch: ${branchFilter}` : ''}
+                {yearFilter ? ` • Year: ${yearFilter}` : ''}
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -709,7 +799,7 @@ export default function StudentHistoryView({
                     <th className="py-3 px-4 text-center">Carrying</th>
                     <th className="py-3 px-4 text-center">Returned</th>
                     <th className="py-3 px-4 text-right">Dues</th>
-                    <th className="py-3 px-4 text-right">Action</th>
+                    <th className="py-3 px-4 text-right no-print">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 text-xs">
@@ -763,7 +853,7 @@ export default function StudentHistoryView({
                               <span className="text-zinc-400">₹0</span>
                             )}
                           </td>
-                          <td className="py-3 px-4 text-right">
+                          <td className="py-3 px-4 text-right no-print">
                             <button
                               type="button"
                               onClick={(e) => {
@@ -784,7 +874,7 @@ export default function StudentHistoryView({
             </div>
 
             {/* Pagination Bar */}
-            <div className="px-4 py-3 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-zinc-600">
+            <div className="px-4 py-3 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-zinc-600 no-print">
               <div>
                 Showing <strong>{total === 0 ? 0 : (page - 1) * pageSize + 1}</strong> to{' '}
                 <strong>{Math.min(page * pageSize, total)}</strong> of <strong>{total}</strong> students

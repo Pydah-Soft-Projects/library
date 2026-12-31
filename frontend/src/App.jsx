@@ -1951,6 +1951,8 @@ export default function App() {
             <SettingsView
               authToken={authToken}
               currentUser={currentUser}
+              libraries={libraries}
+              onUpdateSystemSettings={setSystemSettings}
               onToast={addToast}
             />
           )}
