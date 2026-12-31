@@ -3493,7 +3493,7 @@ export default function BookIssuesReturnsView({
                   </div>
                 ) : (
                   /* Parsed Circulation Rows Preview & Import Confirmation */
-                  <div className="flex min-h-0 flex-1 flex-col gap-3">
+                  <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
                     <div className="flex items-center justify-between p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl flex-wrap gap-2">
                       <div className="flex items-center gap-3">
                         <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-xs">
@@ -3611,7 +3611,7 @@ export default function BookIssuesReturnsView({
                     )}
 
                     {/* Preview Table */}
-                    <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden border border-zinc-200 rounded-2xl">
+                    <div className="min-h-[280px] flex-1 overflow-y-auto overflow-x-hidden border border-zinc-200 rounded-2xl shrink-0">
                       <table className="w-full table-fixed text-left text-xs border-collapse">
                         <colgroup>
                           <col className="w-[4%]" />
